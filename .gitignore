@@ -1,0 +1,38 @@
+# Maven & packaging output
+target/
+dependency-reduced-pom.xml
+SHA256SUMS.txt
+
+# OS metadata
+.DS_Store
+Thumbs.db
+
+# IDE files
+.idea/
+.vscode/
+*.iml
+*.ipr
+*.iws
+.classpath
+.project
+.settings/
+
+# Never commit local credentials, vaults, logs, or user data
+*.vault
+*.dpapi
+*.aes
+.vault-key
+*.pem
+*.key
+*.env
+.env.*
+*.log
+alerts.csv
+trade-attempts.csv
+position-anomalies.csv
+custom-contracts.txt
+favorites.txt
+tracked-addresses.txt
+address-labels.tsv
+watch-wallet.txt
+detail-data/

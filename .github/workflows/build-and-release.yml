@@ -1,0 +1,119 @@
+name: Build & Release (Windows + macOS)
+
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+    inputs:
+      create_release:
+        description: 'Publish a GitHub Release from this run?'
+        required: false
+        default: false
+        type: boolean
+      release_tag:
+        description: 'Release tag name (e.g. v5.1.0) when publishing manually'
+        required: false
+        default: 'v5.1.0'
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-macos:
+    name: macOS (Apple Silicon .dmg & .app)
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+          cache: 'maven'
+
+      - name: Build macOS .app, .dmg & run unit tests
+        run: |
+          chmod +x ./build-mac.sh
+          ./build-mac.sh --dmg --zip
+          cp target/alpha-bsc-monitor-*.jar target/dist/AlphaDesk-CrossPlatform-Java21.jar
+
+      - name: Upload macOS Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: AlphaDesk-macOS-arm64
+          path: |
+            target/dist/*.dmg
+            target/dist/*.app.zip
+            target/dist/AlphaDesk-CrossPlatform-Java21.jar
+
+  build-windows:
+    name: Windows x64 (Setup.exe & Portable.zip)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+          cache: 'maven'
+
+      - name: Ensure WiX Toolset 3 is available for .exe installer
+        shell: pwsh
+        run: |
+          if (-not (Get-Command "candle.exe" -ErrorAction SilentlyContinue)) {
+            choco install wixtoolset --version=3.14.1 -y --no-progress
+            $wixBin = "C:\Program Files (x86)\WiX Toolset v3.14\bin"
+            if (Test-Path $wixBin) { echo $wixBin | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append }
+          }
+
+      - name: Build Windows Setup.exe & Portable.zip
+        shell: pwsh
+        run: ./build-win.ps1 -Installer
+
+      - name: Upload Windows Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: AlphaDesk-Windows-x64
+          path: |
+            target/dist/*Windows-x64-Setup.exe
+            target/dist/*Windows-x64-Portable.zip
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [ build-macos, build-windows ]
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.create_release == true)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all platform artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt
+        run: |
+          cd release-assets
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Create or Update GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.release_tag }}
+          name: AlphaDesk ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.release_tag }} (Windows & macOS)
+          generate_release_notes: true
+          files: |
+            release-assets/*.exe
+            release-assets/*.zip
+            release-assets/*.dmg
+            release-assets/*.jar
+            release-assets/SHA256SUMS.txt
