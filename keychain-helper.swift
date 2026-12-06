@@ -6,7 +6,8 @@ let action = CommandLine.arguments.dropFirst().first ?? ""
 let service = CommandLine.arguments.count > 2 ? CommandLine.arguments[2] : "local.codex.alpha-bsc.wallet"
 let isRpc = service == "local.codex.alpha-bsc.rpc"
 let isApi = service == "local.codex.alpha-bsc.etherscan"
-guard isRpc || isApi || service == "local.codex.alpha-bsc.wallet" else { exit(1) }
+let isXAuth = service == "local.codex.alpha-bsc.xauth"
+guard isRpc || isApi || isXAuth || service == "local.codex.alpha-bsc.wallet" else { exit(1) }
 let account = "bsc-mainnet"
 let query: [String: Any] = [
     kSecClass as String: kSecClassGenericPassword,
@@ -33,6 +34,11 @@ case "save":
               let key = String(data: data, encoding: .ascii),
               key.utf8.allSatisfy({ ($0 >= 48 && $0 <= 57) || ($0 >= 65 && $0 <= 90) || ($0 >= 97 && $0 <= 122) || $0 == 45 || $0 == 95 })
         else { fail("Etherscan API Key 格式无效。") }
+    } else if isXAuth {
+        guard data.count >= 16 && data.count <= 2048,
+              let txt = String(data: data, encoding: .ascii),
+              txt.split(separator: "\t", omittingEmptySubsequences: false).count == 4
+        else { fail("X (Twitter) API 凭据格式无效。") }
     } else {
         guard data.count == 64,
               let key = String(data: data, encoding: .ascii),
@@ -55,7 +61,7 @@ case "get":
     var result: CFTypeRef?
     let status = SecItemCopyMatching(request as CFDictionary, &result)
     if status == errSecItemNotFound { fail("钥匙串中没有钱包，请先导入私钥。") }
-    guard status == errSecSuccess, let data = result as? Data, (isRpc || isApi || data.count == 64) else {
+    guard status == errSecSuccess, let data = result as? Data, (isRpc || isApi || isXAuth || data.count == 64) else {
         fail("读取钥匙串失败（状态 \(status)）。")
     }
     FileHandle.standardOutput.write(data)

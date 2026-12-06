@@ -175,13 +175,96 @@ public class AlphaDeskTest {
         }
     }
 
+    public void testHourlyTweetComposerAndOAuth() throws Exception {
+        // 1. Test Twitter weighted length (CJK=2, ASCII=1, URL=23)
+        int w1 = TwitterPublisher.weightedLength("$RE +18%");
+        check(w1 == 8, "Expected ASCII weight 8, got: " + w1);
+        int w2 = TwitterPublisher.weightedLength("起爆甜区 https://x.com/abc/status/12345678901234567890");
+        check(w2 == 8 + 1 + 23, "Expected CJK(8)+space(1)+URL(23)=32, got: " + w2);
+
+        // 2. Test OAuth 1.0a RFC 5849 HMAC-SHA1 signature determinism
+        TwitterPublisher.XCredentials creds = new TwitterPublisher.XCredentials(
+            "xvz1evFS4wEEPTGEFPHBog",
+            "kAcSOqF21Fu85e7zjz7ZN2U4ZRhfV3WpwPAoE3Z7kBw",
+            "370773112-GmHxMAgYyLbNEtIKZeRNFsMKPR9EyMZeS9weJAEb",
+            "LswwdoUaIvS8ltyTt5jkRh4J50vUPVVHtR2YPi5kE"
+        );
+        String auth = TwitterPublisher.buildOAuth1Header(
+            "POST", "https://api.x.com/2/tweets", Map.of(), creds, "kYjzVBB8Y0ZFabxSWbWovY3uYSQ2pTgmZeNu2VS4cg", "1318622958"
+        );
+        check(auth.startsWith("OAuth ") && auth.contains("oauth_signature=\""), "Malformed OAuth header: " + auth);
+        String jsonWithMedia = TwitterPublisher.buildTweetJson("Hello\n$RE", "188999000111");
+        check("{\"text\":\"Hello\\n$RE\",\"media\":{\"media_ids\":[\"188999000111\"]}}".equals(jsonWithMedia),
+            "Unexpected tweet JSON: " + jsonWithMedia);
+
+        // 3. Test Calm Market Auto-Skip vs Sweet-Spot Qualification + 1200x675 Dark Card PNG
+        System.setProperty("java.awt.headless", "true");
+        HourlyTweetComposer composer = new HourlyTweetComposer();
+        AlphaFuturesMonitor.FuturesRow calmRow = new AlphaFuturesMonitor.FuturesRow(
+            "CALM", "Calm Token", "CALMUSDT", 1, "56", "BSC", "0x1111111111111111111111111111111111111111", true,
+            0.50, 0.50, 0.50, 0.0, 1.2, 20_000_000, 1_500_000, 5_000_000, 1.1,
+            0.01, 8, 4_000_000, 0.5, 1.0, 2.0, 20.0, 2.6, 1.02, 0.98, null,
+            "震荡蓄势", "低", "NORMAL", 35, List.of(new AlphaFuturesMonitor.TagPill("期现同步", "muted")), true
+        );
+        HourlyTweetComposer.ComposedDraft calmDraft = composer.compose(
+            List.of(calmRow), List.of(), new HourlyTweetComposer.ComposeOptions(75, 0, true)
+        );
+        check(!calmDraft.qualifiedForAutoPost(), "Expected calm market to skip auto-post, got qualified=true");
+
+        AlphaFuturesMonitor.FuturesRow sweetRe = new AlphaFuturesMonitor.FuturesRow(
+            "RE", "Re Protocol", "REUSDT", 1, "1", "Ethereum", "0x2222222222222222222222222222222222222222", false,
+            0.2111, 0.2120, 0.2115, -0.42, 7.38, 32_000_000, 1_800_000, 89_800_000, 5.6,
+            -0.238, 4, 21_500_000, 18.0, 42.0, 104.4, 67.2, 11.9, 1.68, 0.55, null,
+            "价涨OI增·多头强推", "中", "SWEET", 88,
+            List.of(new AlphaFuturesMonitor.TagPill("放量 5.6x", "amber"),
+                new AlphaFuturesMonitor.TagPill("OI飙升 +104%", "green"),
+                new AlphaFuturesMonitor.TagPill("极负费率轧空", "green")),
+            true
+        );
+        AlphaFuturesMonitor.FuturesRow trapRiver = new AlphaFuturesMonitor.FuturesRow(
+            "RIVER", "River", "RIVERUSDT", 1, "56", "BSC", "0x3333333333333333333333333333333333333333", false,
+            0.8473, 0.8480, 0.8473, -0.08, 66.69, 40_700_000, 1_500_000, 173_700_000, 6.3,
+            -0.008, 8, 28_000_000, -5.2, 35.0, 272.8, 68.8, 18.6, 0.85, 1.42, 42.5,
+            "震荡蓄势", "高", "TRAP", 72,
+            List.of(new AlphaFuturesMonitor.TagPill("追高防画门", "red")),
+            true
+        );
+
+        HourlyTweetComposer.ComposedDraft hotDraft = composer.compose(
+            List.of(sweetRe, trapRiver), List.of(), new HourlyTweetComposer.ComposeOptions(75, 0, true)
+        );
+        check(hotDraft.qualifiedForAutoPost(), "Expected sweet-spot draft to qualify for auto-post");
+        check(hotDraft.weightedLength() <= 280, "Expected compact Chinese tweet <= 280 weight, got: " + hotDraft.weightedLength());
+        check(hotDraft.tweetText().contains("$RE") && hotDraft.tweetText().contains("NFA"),
+            "Expected $RE and NFA in tweet text: " + hotDraft.tweetText());
+        check(hotDraft.cardImage().getWidth() == 1200 && hotDraft.cardImage().getHeight() == 675,
+            "Unexpected card dimensions");
+        byte[] png = hotDraft.cardPngBytes();
+        check(png.length > 8000 && (png[0] & 0xff) == 0x89 && png[1] == 'P' && png[2] == 'N' && png[3] == 'G',
+            "Invalid PNG card bytes");
+
+        // 4. Test 4h anti-repeat cooldown when score does not advance and 1h OI is mild
+        AlphaFuturesMonitor.FuturesRow mildSweetRe = new AlphaFuturesMonitor.FuturesRow(
+            "RE", "Re Protocol", "REUSDT", 1, "1", "Ethereum", "0x2222222222222222222222222222222222222222", false,
+            0.2111, 0.2120, 0.2115, -0.42, 7.38, 32_000_000, 1_800_000, 89_800_000, 5.6,
+            -0.238, 4, 21_500_000, 3.0, 42.0, 104.4, 67.2, 11.9, 1.68, 0.55, null,
+            "价涨OI增·多头强推", "中", "SWEET", 88, List.of(), true
+        );
+        composer.markPublished(List.of(mildSweetRe));
+        HourlyTweetComposer.ComposedDraft repeatDraft = composer.compose(
+            List.of(mildSweetRe), List.of(), new HourlyTweetComposer.ComposeOptions(75, 0, true)
+        );
+        check(!repeatDraft.qualifiedForAutoPost(), "Expected 4h cooldown to suppress duplicate unchanged tweet");
+    }
+
     public static void main(String[] args) throws Exception {
         AlphaDeskTest suite = new AlphaDeskTest();
         suite.testEntityLabelsAndAddressTracker();
         suite.testChipSnapshotComparison();
         suite.testAllChainFuturesMatchingAndScoring();
         suite.testPortableVaultAesRoundTrip();
-        System.out.println("ALL AlphaDesk v5.1.0 TESTS PASSED!");
+        suite.testHourlyTweetComposerAndOAuth();
+        System.out.println("ALL AlphaDesk v5.2.0 TESTS PASSED!");
     }
 
     private static void deleteRecursively(Path root) {

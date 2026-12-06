@@ -36,3 +36,6 @@ tracked-addresses.txt
 address-labels.tsv
 watch-wallet.txt
 detail-data/
+x-posts.csv
+x-cards/
+

@@ -24,6 +24,7 @@ final class WalletVault {
     private static final String WALLET_SERVICE = "local.codex.alpha-bsc.wallet";
     private static final String RPC_SERVICE = "local.codex.alpha-bsc.rpc";
     private static final String API_SERVICE = "local.codex.alpha-bsc.etherscan";
+    private static final String X_AUTH_SERVICE = "local.codex.alpha-bsc.xauth";
 
     private static final String OS_NAME = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
     private static final boolean IS_MAC = OS_NAME.contains("mac") || OS_NAME.contains("darwin");
@@ -110,6 +111,41 @@ final class WalletVault {
     static boolean hasWallet() throws Exception { return exists(WALLET_SERVICE); }
     static boolean hasRpc() throws Exception { return exists(RPC_SERVICE); }
     static boolean hasApiKey() throws Exception { return exists(API_SERVICE); }
+    static boolean hasXCredentials() throws Exception { return exists(X_AUTH_SERVICE); }
+
+    static void saveXCredentials(TwitterPublisher.XCredentials creds) throws Exception {
+        if (creds == null || !creds.isComplete())
+            throw new IllegalArgumentException("请完整填写 X API Key、API Secret、Access Token 与 Access Token Secret。");
+        String packed = creds.apiKey().trim() + "\t" + creds.apiSecret().trim() + "\t"
+            + creds.accessToken().trim() + "\t" + creds.accessTokenSecret().trim();
+        char[] chars = packed.toCharArray();
+        try {
+            writeSecret(X_AUTH_SERVICE, chars);
+        } finally {
+            Arrays.fill(chars, '\0');
+        }
+    }
+
+    static TwitterPublisher.XCredentials loadXCredentials() throws Exception {
+        byte[] data = readSecret(X_AUTH_SERVICE);
+        try {
+            String[] parts = new String(data, StandardCharsets.US_ASCII).split("\t", -1);
+            if (parts.length != 4) throw new IllegalStateException("本机存储的 X API 凭据格式损坏。");
+            return new TwitterPublisher.XCredentials(parts[0], parts[1], parts[2], parts[3]);
+        } finally {
+            Arrays.fill(data, (byte) 0);
+        }
+    }
+
+    static void deleteXCredentials() throws Exception {
+        if (IS_MAC) {
+            macRun("delete", null, X_AUTH_SERVICE);
+        } else if (IS_WIN) {
+            Files.deleteIfExists(winVaultFile(X_AUTH_SERVICE));
+        } else {
+            Files.deleteIfExists(portableVaultFile(X_AUTH_SERVICE));
+        }
+    }
 
     private static boolean exists(String service) throws Exception {
         if (IS_MAC) return macExists(service);
@@ -155,6 +191,7 @@ final class WalletVault {
             case WALLET_SERVICE -> "wallet";
             case RPC_SERVICE -> "rpc";
             case API_SERVICE -> "etherscan";
+            case X_AUTH_SERVICE -> "xauth";
             default -> throw new IllegalArgumentException("Unsupported service: " + service);
         };
     }

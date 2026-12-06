@@ -5,7 +5,7 @@ param(
 $ErrorActionPreference = "Stop"
 Set-Location -Path $PSScriptRoot
 
-$Version = "5.1.0"
+$Version = "5.2.0"
 
 Write-Host "[1/5] Compiling Java 21 shaded JAR & test classes..."
 & mvn -DskipTests clean test-compile package

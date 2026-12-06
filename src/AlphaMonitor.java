@@ -24,7 +24,7 @@ import java.util.List;
 import java.util.concurrent.*;
 
 public class AlphaMonitor extends JFrame {
-    static final String VERSION = "v5.1.0";
+    static final String VERSION = "v5.2.0";
     static final String URL = "https://www.binance.com/bapi/defi/v1/public/wallet-direct/buw/wallet/cex/alpha/all/token/list";
     static final int MAX_CUSTOM_CONTRACTS = 60;
     static final int MAX_TRACKED_ADDRESSES = 20;
@@ -42,10 +42,12 @@ public class AlphaMonitor extends JFrame {
     final ScheduledExecutorService trackerWorker = Executors.newSingleThreadScheduledExecutor(r -> { Thread t = new Thread(r, "alpha-address-tracker"); t.setDaemon(true); return t; });
     final ScheduledExecutorService anomalyWorker = Executors.newSingleThreadScheduledExecutor(r -> { Thread t = new Thread(r, "alpha-position-anomaly"); t.setDaemon(true); return t; });
     final ScheduledExecutorService futuresWorker = Executors.newSingleThreadScheduledExecutor(r -> { Thread t = new Thread(r, "alpha-futures-monitor"); t.setDaemon(true); return t; });
+    final ScheduledExecutorService xPostWorker = Executors.newSingleThreadScheduledExecutor(r -> { Thread t = new Thread(r, "alpha-x-publisher"); t.setDaemon(true); return t; });
     ScheduledFuture<?> task;
     ScheduledFuture<?> trackerTask;
     ScheduledFuture<?> anomalyTask;
     ScheduledFuture<?> futuresTask;
+    ScheduledFuture<?> xPostTask;
 
     final Map<String, Deque<Sample>> history = new ConcurrentHashMap<>();
     final Map<String, Long> lastAlert = new ConcurrentHashMap<>();
@@ -156,6 +158,39 @@ public class AlphaMonitor extends JFrame {
     final JTextField futuresSearchField = new JTextField(11);
     final JLabel futuresCountBadge = new JLabel("全链 0 条");
     final JLabel futuresStatus = new JLabel("点击「立即刷新全链排行」或开启自动监控，实时扫描全链（ETH/SOL/BSC/Base/Arb/Sui）已上币安永续合约的 Alpha 项目。");
+    volatile long lastFuturesRefreshAtMs = 0L;
+
+    // 1-Hour Summary & X (Twitter) Smart Auto-Publisher (v5.2.0)
+    record TimedAnomaly(long atMs, PositionAnomalyMonitor.AnomalyEvent event) {}
+    final TwitterPublisher twitterPublisher = new TwitterPublisher();
+    final HourlyTweetComposer tweetComposer = new HourlyTweetComposer();
+    final Deque<TimedAnomaly> recentAnomaliesWindow = new ConcurrentLinkedDeque<>();
+    final Path xHistoryFile = baseDir.resolve("x-posts.csv");
+    final Path xCardsDir = baseDir.resolve("x-cards");
+    volatile TwitterPublisher.XCredentials savedXCreds;
+    volatile HourlyTweetComposer.ComposedDraft currentXDraft;
+    final JSpinner xMinScoreSpinner = new JSpinner(new SpinnerNumberModel(75, 50, 95, 1));
+    final JSpinner xIntervalMinSpinner = new JSpinner(new SpinnerNumberModel(60, 15, 720, 15));
+    final JComboBox<String> xStyleCombo = new JComboBox<>(new String[]{
+        "中文精炼版 (≤280权重·适配免费号)",
+        "English Quant Brief (≤280 chars)",
+        "X 蓝标深度长研报 (不限字数)"
+    });
+    final JCheckBox xAlignHourBox = new JCheckBox("对齐整点触发", true);
+    final JCheckBox xSkipCalmBox = new JCheckBox("平淡行情自动跳过(防刷屏)", true);
+    final JCheckBox xAttachCardBox = new JCheckBox("附带 1200×675 深色配图", true);
+    final JCheckBox xSemiAutoPopupBox = new JCheckBox("无API时到点自动拉起浏览器", false);
+    final JTextArea xDraftArea = new JTextArea(8, 36);
+    final JLabel xWeightLabel = new JLabel("X 权重字数：0 / 280");
+    final JLabel xCredStatusLabel = new JLabel("未配置 API（可使用半自动浏览器模式）");
+    final JLabel xPostStatus = new JLabel("就绪：支持官方 X API v2 无人值守定时发推（含高清深色配图），或免 API 一键复制配图拉起已登录浏览器发布。");
+    final CardPreviewPanel xCardPreview = new CardPreviewPanel();
+    final DefaultTableModel xHistoryModel = new DefaultTableModel(
+        new String[]{"时间", "模式", "主推标的", "发布结果（双击打开推文）", "链接URL"}, 0
+    ) {
+        @Override public boolean isCellEditable(int r, int c) { return false; }
+    };
+    final JTable xHistoryTable = new JTable(xHistoryModel);
 
     final JPasswordField rpc = new JPasswordField(28);
     final JSpinner buyAmount = new JSpinner(new SpinnerNumberModel(10.0, 1.0, 10000.0, 1.0));
@@ -263,12 +298,13 @@ public class AlphaMonitor extends JFrame {
                 trackerWorker.shutdownNow();
                 anomalyWorker.shutdownNow();
                 futuresWorker.shutdownNow();
+                xPostWorker.shutdownNow();
             }
         });
         setSize(1580, 940);
         setLocationRelativeTo(null);
         buildDashboard();
-        append("客户端 " + VERSION + " 已就绪（支持 macOS / Windows 双平台 · 本机安全凭据采用 " + WalletVault.storageDisplayName() + "）。真实交易保持关闭。");
+        append("客户端 " + VERSION + " 已就绪（支持 macOS / Windows 双平台 · 新增 1h 智能总结自动发推 · 本机安全凭据采用 " + WalletVault.storageDisplayName() + "）。真实交易保持关闭。");
         if (Files.exists(WalletVault.LEGACY_FILE)) append("检测到旧版 wallet.vault 文件；当前版本使用 " + WalletVault.storageDisplayName() + "，旧文件保持不动。");
         loadTradeLedger();
         updateQuotaLabel();
@@ -276,6 +312,8 @@ public class AlphaMonitor extends JFrame {
         loadAddressLabels();
         loadAddressSets();
         loadWatchWallet();
+        loadXPostHistory();
+        restoreXCredentials();
         restoreApiKey();
         restoreConnection();
     }
@@ -377,6 +415,7 @@ public class AlphaMonitor extends JFrame {
         JPanel favoritesPage = page("我的收藏", "只显示已收藏的 Alpha 与自选 BSC 项目", favoriteControls, favoriteCard);
 
         JPanel futuresPage = buildFuturesPage();
+        JPanel xPostPage = buildXPostPage();
         JPanel trackerPage = buildTrackerPage();
         JPanel anomalyPage = buildAnomalyPage();
 
@@ -403,6 +442,7 @@ public class AlphaMonitor extends JFrame {
         pages.setOpaque(false);
         pages.add(monitorPage, "monitor");
         pages.add(futuresPage, "futures");
+        pages.add(xPostPage, "xpost");
         pages.add(favoritesPage, "favorites");
         pages.add(trackerPage, "tracker");
         pages.add(anomalyPage, "anomaly");
@@ -424,6 +464,8 @@ public class AlphaMonitor extends JFrame {
         sidebar.add(navButton("市场监控 (BSC)", "monitor"));
         sidebar.add(Box.createVerticalStrut(7));
         sidebar.add(navButton("全链合约异动", "futures"));
+        sidebar.add(Box.createVerticalStrut(7));
+        sidebar.add(navButton("1h总结 · 发推", "xpost"));
         sidebar.add(Box.createVerticalStrut(7));
         sidebar.add(navButton("我的收藏", "favorites"));
         sidebar.add(Box.createVerticalStrut(7));
@@ -654,6 +696,7 @@ public class AlphaMonitor extends JFrame {
             List<AlphaFuturesMonitor.FuturesRow> rows = futuresMonitor.refreshAll(anomalyMonitor, phaseRows ->
                 SwingUtilities.invokeLater(() -> populateFuturesTable(phaseRows))
             );
+            lastFuturesRefreshAtMs = System.currentTimeMillis();
             long sweetCount = rows.stream().filter(r -> "SWEET".equals(r.stage())).count();
             long squeezeCount = rows.stream().filter(r -> r.fundingRatePercent() <= -0.10).count();
             long deepCount = rows.stream().filter(AlphaFuturesMonitor.FuturesRow::deepLoaded).count();
@@ -1171,6 +1214,555 @@ public class AlphaMonitor extends JFrame {
         }
     }
 
+    // ==================== 1-Hour Summary & X (Twitter) Publisher Page (v5.2.0) ====================
+
+    JPanel buildXPostPage() {
+        JPanel controls = new JPanel();
+        controls.setOpaque(false);
+        controls.setLayout(new BoxLayout(controls, BoxLayout.Y_AXIS));
+
+        JPanel row1 = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 3));
+        row1.setOpaque(false);
+        JButton genPreviewBtn = new JButton("立即生成过去1h战报与配图");
+        JButton apiSendBtn = new JButton("一键 API 直接发推(含图)");
+        JButton semiSendBtn = new JButton("半自动发推(复制图+拉起X)");
+        JButton savePngBtn = new JButton("导出高清PNG");
+        JButton startAutoBtn = new JButton("开启智能整点自动发推");
+        JButton stopAutoBtn = new JButton("停止自动");
+        JButton configApiBtn = new JButton("配置 X 官方 API 密钥");
+
+        styleButton(genPreviewBtn, false);
+        styleButton(apiSendBtn, false);
+        styleButton(semiSendBtn, false);
+        styleButton(savePngBtn, false);
+        styleButton(startAutoBtn, true);
+        styleButton(stopAutoBtn, false);
+        styleButton(configApiBtn, false);
+
+        row1.add(genPreviewBtn);
+        row1.add(apiSendBtn);
+        row1.add(semiSendBtn);
+        row1.add(savePngBtn);
+        row1.add(startAutoBtn);
+        row1.add(stopAutoBtn);
+        row1.add(configApiBtn);
+
+        JPanel row2 = new JPanel(new FlowLayout(FlowLayout.LEFT, 9, 3));
+        row2.setOpaque(false);
+        addField(row2, "入选潜力分≥", xMinScoreSpinner);
+        addField(row2, "定时间隔(分)", xIntervalMinSpinner);
+        addField(row2, "推文模板", xStyleCombo);
+        for (JCheckBox cb : List.of(xAlignHourBox, xSkipCalmBox, xAttachCardBox, xSemiAutoPopupBox)) {
+            cb.setOpaque(false);
+            row2.add(cb);
+        }
+        xCredStatusLabel.setFont(new Font(UI_FONT_NAME, Font.BOLD, 12));
+        xCredStatusLabel.setForeground(MUTED);
+        row2.add(xCredStatusLabel);
+
+        controls.add(row1);
+        controls.add(row2);
+
+        genPreviewBtn.addActionListener(e -> xPostWorker.submit(() -> generateHourlyPreview(true)));
+        xStyleCombo.addActionListener(e -> {
+            if (!futuresMonitor.latestRows().isEmpty()) {
+                xPostWorker.submit(() -> generateHourlyPreview(false));
+            }
+        });
+        apiSendBtn.addActionListener(e -> publishCurrentDraftApi());
+        semiSendBtn.addActionListener(e -> publishCurrentDraftSemiAuto());
+        savePngBtn.addActionListener(e -> exportCurrentCardPng());
+        startAutoBtn.addActionListener(e -> startXAutoPosting());
+        stopAutoBtn.addActionListener(e -> stopXAutoPosting());
+        configApiBtn.addActionListener(e -> openXCredentialsDialog());
+
+        // Left pane: Editable Tweet Draft + Live Weighted Counter + History Table
+        xDraftArea.setLineWrap(true);
+        xDraftArea.setWrapStyleWord(true);
+        xDraftArea.setFont(new Font(UI_FONT_NAME, Font.PLAIN, 14));
+        xDraftArea.setBorder(new EmptyBorder(10, 12, 10, 12));
+        xDraftArea.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
+            @Override public void insertUpdate(javax.swing.event.DocumentEvent e) { refreshXWeightCounter(); }
+            @Override public void removeUpdate(javax.swing.event.DocumentEvent e) { refreshXWeightCounter(); }
+            @Override public void changedUpdate(javax.swing.event.DocumentEvent e) { refreshXWeightCounter(); }
+        });
+
+        JPanel draftHeader = new JPanel(new BorderLayout());
+        draftHeader.setOpaque(false);
+        draftHeader.add(muted("推文文案预览（发布前可自由手动微调 · 中文/全角占2权重，英文/$符号占1权重）"), BorderLayout.WEST);
+        xWeightLabel.setFont(new Font(UI_FONT_NAME, Font.BOLD, 12));
+        draftHeader.add(xWeightLabel, BorderLayout.EAST);
+
+        JPanel draftBox = new JPanel(new BorderLayout(0, 6));
+        draftBox.setOpaque(false);
+        draftBox.add(draftHeader, BorderLayout.NORTH);
+        JScrollPane draftScroll = new JScrollPane(xDraftArea);
+        draftScroll.setPreferredSize(new Dimension(480, 185));
+        draftBox.add(draftScroll, BorderLayout.CENTER);
+
+        // Configure History Table
+        styleTable(xHistoryTable);
+        xHistoryTable.setRowHeight(34);
+        xHistoryTable.getColumnModel().removeColumn(xHistoryTable.getColumnModel().getColumn(4));
+        xHistoryTable.getColumnModel().getColumn(0).setPreferredWidth(115);
+        xHistoryTable.getColumnModel().getColumn(1).setPreferredWidth(80);
+        xHistoryTable.getColumnModel().getColumn(2).setPreferredWidth(110);
+        xHistoryTable.getColumnModel().getColumn(3).setPreferredWidth(240);
+        xHistoryTable.addMouseListener(new java.awt.event.MouseAdapter() {
+            @Override public void mouseClicked(java.awt.event.MouseEvent e) {
+                if (e.getClickCount() == 2 && xHistoryTable.getSelectedRow() >= 0) {
+                    int mr = xHistoryTable.convertRowIndexToModel(xHistoryTable.getSelectedRow());
+                    String url = str(xHistoryModel.getValueAt(mr, 4));
+                    if (url.startsWith("https://")) {
+                        try { Desktop.getDesktop().browse(URI.create(url)); }
+                        catch (Exception ignored) {}
+                    }
+                }
+            }
+        });
+
+        JPanel histBox = new JPanel(new BorderLayout(0, 6));
+        histBox.setOpaque(false);
+        histBox.add(muted("发推与整点巡检记录（双击已发记录可直接在浏览器打开对应 X 推文）"), BorderLayout.NORTH);
+        histBox.add(new JScrollPane(xHistoryTable), BorderLayout.CENTER);
+
+        JSplitPane leftSplit = new JSplitPane(JSplitPane.VERTICAL_SPLIT, draftBox, histBox);
+        leftSplit.setDividerLocation(225);
+        leftSplit.setResizeWeight(0.42);
+        leftSplit.setBorder(null);
+
+        // Right pane: Live 1200x675 HD Dark Quant Card Preview
+        JPanel rightBox = new JPanel(new BorderLayout(0, 6));
+        rightBox.setOpaque(false);
+        rightBox.add(muted("1200×675 深色量化排行榜高清配图实时预览（API 自动附带上传 · 半自动模式自动复制到系统剪贴板供 Cmd+V / Ctrl+V 粘贴）"), BorderLayout.NORTH);
+        rightBox.add(xCardPreview, BorderLayout.CENTER);
+
+        JSplitPane mainSplit = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, leftSplit, rightBox);
+        mainSplit.setDividerLocation(530);
+        mainSplit.setResizeWeight(0.38);
+        mainSplit.setBorder(null);
+
+        JPanel mainCard = card(new BorderLayout(0, 10));
+        mainCard.add(controls, BorderLayout.NORTH);
+        mainCard.add(mainSplit, BorderLayout.CENTER);
+        mainCard.add(xPostStatus, BorderLayout.SOUTH);
+
+        return page(
+            "过去 1 小时智能总结 · X (推特) 自动发布",
+            "智能筛选全链起爆甜区与负费率轧空 + BSC 站内抢筹流向 · 自动生成 1200×675 深色量化战报配图 · 支持官方 X API 无人值守 & 浏览器半自动双模式",
+            mainCard
+        );
+    }
+
+    static final class CardPreviewPanel extends JPanel {
+        private volatile BufferedImage image;
+
+        CardPreviewPanel() {
+            setBackground(new Color(14, 18, 24));
+            setPreferredSize(new Dimension(680, 400));
+        }
+
+        void setImage(BufferedImage img) {
+            this.image = img;
+            repaint();
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            super.paintComponent(g);
+            Graphics2D g2 = (Graphics2D) g.create();
+            try {
+                g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                BufferedImage img = this.image;
+                int w = getWidth(), h = getHeight();
+                if (img == null) {
+                    g2.setColor(new Color(145, 156, 172));
+                    g2.setFont(new Font(UI_FONT_NAME, Font.PLAIN, 14));
+                    String tip = "正在准备 1200×675 深色量化战报配图预览…";
+                    FontMetrics fm = g2.getFontMetrics();
+                    g2.drawString(tip, Math.max(12, (w - fm.stringWidth(tip)) / 2), h / 2);
+                    return;
+                }
+                double scale = Math.min((w - 16.0) / img.getWidth(), (h - 16.0) / img.getHeight());
+                int dw = Math.max(1, (int) Math.round(img.getWidth() * scale));
+                int dh = Math.max(1, (int) Math.round(img.getHeight() * scale));
+                int dx = (w - dw) / 2, dy = (h - dh) / 2;
+                g2.drawImage(img, dx, dy, dw, dh, null);
+            } finally {
+                g2.dispose();
+            }
+        }
+    }
+
+    void refreshXWeightCounter() {
+        int weight = TwitterPublisher.weightedLength(xDraftArea.getText());
+        boolean longMode = xStyleCombo.getSelectedIndex() == 2;
+        if (longMode) {
+            xWeightLabel.setText("X 权重字数：" + weight + "（蓝标长文模式）");
+            xWeightLabel.setForeground(GREEN);
+        } else {
+            boolean ok = weight <= TwitterPublisher.STANDARD_MAX_WEIGHT;
+            xWeightLabel.setText("X 权重字数：" + weight + " / 280 " + (ok ? "✓" : "⚠ 超出普通号上限"));
+            xWeightLabel.setForeground(ok ? GREEN : RED_DANGER);
+        }
+    }
+
+    HourlyTweetComposer.ComposeOptions currentXComposeOptions() {
+        return new HourlyTweetComposer.ComposeOptions(
+            ((Number) xMinScoreSpinner.getValue()).intValue(),
+            xStyleCombo.getSelectedIndex(),
+            xSkipCalmBox.isSelected()
+        );
+    }
+
+    List<PositionAnomalyMonitor.AnomalyEvent> collectPastHourAnomalies() {
+        long nowMs = System.currentTimeMillis();
+        while (!recentAnomaliesWindow.isEmpty() && nowMs - recentAnomaliesWindow.peekFirst().atMs() > 3600_000L) {
+            recentAnomaliesWindow.pollFirst();
+        }
+        List<PositionAnomalyMonitor.AnomalyEvent> list = new ArrayList<>();
+        for (TimedAnomaly ta : recentAnomaliesWindow) list.add(ta.event());
+        return list;
+    }
+
+    HourlyTweetComposer.ComposedDraft buildFreshHourlyDraft(boolean forceNetworkRefresh) throws Exception {
+        long now = System.currentTimeMillis();
+        if (forceNetworkRefresh || futuresMonitor.latestRows().isEmpty() || now - lastFuturesRefreshAtMs > 180_000L) {
+            SwingUtilities.invokeLater(() -> xPostStatus.setText("正在同步全链 Alpha 永续合约最新 1h OI、量比与资金费率数据…"));
+            List<AlphaFuturesMonitor.FuturesRow> refreshed = futuresMonitor.refreshAll(anomalyMonitor, phaseRows ->
+                SwingUtilities.invokeLater(() -> populateFuturesTable(phaseRows))
+            );
+            lastFuturesRefreshAtMs = System.currentTimeMillis();
+            return tweetComposer.compose(refreshed, collectPastHourAnomalies(), currentXComposeOptions());
+        }
+        return tweetComposer.compose(futuresMonitor.latestRows(), collectPastHourAnomalies(), currentXComposeOptions());
+    }
+
+    void generateHourlyPreview(boolean forceRefresh) {
+        try {
+            HourlyTweetComposer.ComposedDraft draft = buildFreshHourlyDraft(forceRefresh);
+            currentXDraft = draft;
+            String qualMsg = draft.qualifiedForAutoPost()
+                ? "✓ 满足智能推送条件（主推：" + draft.headlineSymbols() + "）"
+                : "⏸ 当前属平淡/冷却行情（" + draft.skipReason() + " · 自动整点模式将跳过，你仍可手动发布）";
+            SwingUtilities.invokeLater(() -> {
+                xDraftArea.setText(draft.tweetText());
+                xDraftArea.setCaretPosition(0);
+                refreshXWeightCounter();
+                xCardPreview.setImage(draft.cardImage());
+                xPostStatus.setText("已生成过去 1h 总结与 1200×675 深色战报配图 · " + qualMsg + " · " + LocalTime.now().format(CLOCK));
+            });
+        } catch (Exception ex) {
+            SwingUtilities.invokeLater(() -> xPostStatus.setText("生成 1h 总结失败：" + ex.getMessage()));
+        }
+    }
+
+    void publishCurrentDraftApi() {
+        TwitterPublisher.XCredentials creds = savedXCreds;
+        if (creds == null || !creds.isComplete()) {
+            int ans = JOptionPane.showConfirmDialog(this,
+                "尚未配置 X (Twitter) 官方 API 密钥。\n\n• 点击「是」现在填写 API 密钥（启用无人值守直接发推）\n• 点击「否」改用免 API「半自动浏览器模式」立即发推",
+                "未配置 X API 密钥", JOptionPane.YES_NO_CANCEL_OPTION);
+            if (ans == JOptionPane.YES_OPTION) openXCredentialsDialog();
+            else if (ans == JOptionPane.NO_OPTION) publishCurrentDraftSemiAuto();
+            return;
+        }
+        String text = xDraftArea.getText().trim();
+        if (text.isEmpty()) {
+            JOptionPane.showMessageDialog(this, "请先点击「立即生成过去1h战报与配图」或输入推文内容。");
+            return;
+        }
+        if (xStyleCombo.getSelectedIndex() != 2 && TwitterPublisher.weightedLength(text) > TwitterPublisher.STANDARD_MAX_WEIGHT) {
+            if (JOptionPane.showConfirmDialog(this,
+                "当前推文权重字数超过 280（仅 X Premium 蓝标账号可发长文，普通账号会报错）。是否仍继续尝试发送？",
+                "字数提示", JOptionPane.YES_NO_OPTION) != JOptionPane.YES_OPTION) return;
+        }
+
+        boolean attachImg = xAttachCardBox.isSelected();
+        xPostStatus.setText("正在通过 X 官方 API v2 上传高清配图并发布推文…");
+        xPostWorker.submit(() -> {
+            try {
+                HourlyTweetComposer.ComposedDraft draft = currentXDraft;
+                if (draft == null && attachImg) {
+                    draft = buildFreshHourlyDraft(false);
+                    currentXDraft = draft;
+                }
+                byte[] png = (attachImg && draft != null) ? draft.cardPngBytes() : null;
+                TwitterPublisher.TweetResult res = twitterPublisher.postTweet(text, png, creds);
+                if (draft != null) tweetComposer.markPublished(draft.featuredRows());
+                String syms = draft != null ? draft.headlineSymbols() : "手动推文";
+                String desc = (res.mediaAttached() ? "✓ 已发推(含图) " : "✓ 已发推(纯文本) ") + res.tweetUrl() + res.note();
+                recordXHistory("手动API", syms, desc, res.tweetUrl());
+                append("【X 发推成功】" + syms + " -> " + res.tweetUrl());
+                SwingUtilities.invokeLater(() -> xPostStatus.setText(desc));
+            } catch (Exception ex) {
+                String err = "X API 发推未成功：" + ex.getMessage();
+                recordXHistory("手动API失败", "—", err, "");
+                SwingUtilities.invokeLater(() -> xPostStatus.setText(err));
+            }
+        });
+    }
+
+    void publishCurrentDraftSemiAuto() {
+        xPostWorker.submit(() -> {
+            try {
+                HourlyTweetComposer.ComposedDraft draft = currentXDraft;
+                if (draft == null) {
+                    draft = buildFreshHourlyDraft(false);
+                    HourlyTweetComposer.ComposedDraft d = draft;
+                    currentXDraft = d;
+                    SwingUtilities.invokeLater(() -> {
+                        xDraftArea.setText(d.tweetText());
+                        xCardPreview.setImage(d.cardImage());
+                    });
+                }
+                String textToPost = xDraftArea.getText().trim();
+                if (textToPost.isEmpty()) textToPost = draft.tweetText();
+                TwitterPublisher.copyImageAndOpenIntent(textToPost, xAttachCardBox.isSelected() ? draft.cardImage() : null);
+                tweetComposer.markPublished(draft.featuredRows());
+                String pasteShortcut = WalletVault.isMac() ? "Command + V" : "Ctrl + V";
+                String msg = "已将 1200×675 高清配图复制到系统剪贴板并打开浏览器：在 X 发推框按 " + pasteShortcut + " 粘贴图片点 Post 即可！";
+                recordXHistory("半自动浏览器", draft.headlineSymbols(), "已拉起 X 发推页并复制配图到剪贴板", "https://x.com/compose/post");
+                SwingUtilities.invokeLater(() -> xPostStatus.setText(msg));
+            } catch (Exception ex) {
+                SwingUtilities.invokeLater(() -> xPostStatus.setText("半自动发推失败：" + ex.getMessage()));
+            }
+        });
+    }
+
+    void exportCurrentCardPng() {
+        xPostWorker.submit(() -> {
+            try {
+                HourlyTweetComposer.ComposedDraft draft = currentXDraft;
+                if (draft == null) {
+                    draft = buildFreshHourlyDraft(false);
+                    currentXDraft = draft;
+                }
+                Files.createDirectories(xCardsDir);
+                String fn = "alphadesk-1h-" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")) + ".png";
+                Path out = xCardsDir.resolve(fn);
+                Files.write(out, draft.cardPngBytes());
+                final HourlyTweetComposer.ComposedDraft finalDraft = draft;
+                SwingUtilities.invokeLater(() -> {
+                    xCardPreview.setImage(finalDraft.cardImage());
+                    xPostStatus.setText("已导出 1200×675 高清深色战报 PNG：" + out);
+                });
+            } catch (Exception ex) {
+                SwingUtilities.invokeLater(() -> xPostStatus.setText("导出 PNG 失败：" + ex.getMessage()));
+            }
+        });
+    }
+
+    void startXAutoPosting() {
+        if (xPostTask != null && !xPostTask.isCancelled()) {
+            xPostTask.cancel(false);
+        }
+        int intervalMin = ((Number) xIntervalMinSpinner.getValue()).intValue();
+        long periodSec = intervalMin * 60L;
+        long initialDelaySec;
+        if (xAlignHourBox.isSelected()) {
+            LocalDateTime now = LocalDateTime.now();
+            int secIntoHour = now.getMinute() * 60 + now.getSecond();
+            if (intervalMin == 60) {
+                initialDelaySec = (3600 - secIntoHour) + 8; // 8s past the top of the next hour
+            } else {
+                long bucketSec = periodSec;
+                long epochSec = System.currentTimeMillis() / 1000L;
+                initialDelaySec = (bucketSec - (epochSec % bucketSec)) + 8;
+            }
+        } else {
+            initialDelaySec = 5L;
+        }
+
+        xPostTask = xPostWorker.scheduleAtFixedRate(this::runScheduledXPostCycle, initialDelaySec, periodSec, TimeUnit.SECONDS);
+        String nextAt = LocalTime.now().plusSeconds(initialDelaySec).format(CLOCK);
+        String modeDesc = (savedXCreds != null && savedXCreds.isComplete())
+            ? "X 官方 API 全自动无人值守发推"
+            : "半自动整点战报生成（未填 API Key，到点自动复制配图提醒）";
+        String msg = "已开启智能定时发推（间隔 " + intervalMin + " 分钟 · " + modeDesc + " · 下次触发：" + nextAt + "）";
+        xPostStatus.setText(msg);
+        append(msg);
+    }
+
+    void stopXAutoPosting() {
+        if (xPostTask != null) xPostTask.cancel(false);
+        xPostTask = null;
+        xPostStatus.setText("智能整点自动发推已停止。");
+        append("智能整点自动发推已停止。");
+    }
+
+    void runScheduledXPostCycle() {
+        try {
+            HourlyTweetComposer.ComposedDraft draft = buildFreshHourlyDraft(true);
+            currentXDraft = draft;
+            SwingUtilities.invokeLater(() -> {
+                xDraftArea.setText(draft.tweetText());
+                refreshXWeightCounter();
+                xCardPreview.setImage(draft.cardImage());
+            });
+
+            if (!draft.qualifiedForAutoPost()) {
+                String skipMsg = "行情平淡自动跳过：" + draft.skipReason();
+                recordXHistory("整点跳过", "—", skipMsg, "");
+                append("【1h智投跳过】" + draft.skipReason());
+                SwingUtilities.invokeLater(() -> xPostStatus.setText("整点巡检完成 · " + skipMsg + " · " + LocalTime.now().format(CLOCK)));
+                return;
+            }
+
+            TwitterPublisher.XCredentials creds = savedXCreds;
+            if (creds != null && creds.isComplete()) {
+                byte[] png = xAttachCardBox.isSelected() ? draft.cardPngBytes() : null;
+                TwitterPublisher.TweetResult res = twitterPublisher.postTweet(draft.tweetText(), png, creds);
+                tweetComposer.markPublished(draft.featuredRows());
+                String desc = (res.mediaAttached() ? "✓ 自动已发(含图) " : "✓ 自动已发 ") + res.tweetUrl() + res.note();
+                recordXHistory("整点自动API", draft.headlineSymbols(), desc, res.tweetUrl());
+                append("【1h自动发推成功】" + draft.headlineSymbols() + " -> " + res.tweetUrl());
+                notifySystem("AlphaDesk 已自动发推", draft.headlineSymbols() + " 1H 异动战报已发布至 X！");
+                SwingUtilities.invokeLater(() -> xPostStatus.setText(desc));
+            } else {
+                // Semi-auto scheduled fallback
+                if (xSemiAutoPopupBox.isSelected()) {
+                    TwitterPublisher.copyImageAndOpenIntent(draft.tweetText(), xAttachCardBox.isSelected() ? draft.cardImage() : null);
+                } else if (xAttachCardBox.isSelected()) {
+                    Toolkit.getDefaultToolkit().getSystemClipboard().setContents(
+                        new java.awt.datatransfer.Transferable() {
+                            private final Image img = TwitterPublisher.toOpaqueRgb(draft.cardImage());
+                            @Override public java.awt.datatransfer.DataFlavor[] getTransferDataFlavors() { return new java.awt.datatransfer.DataFlavor[]{java.awt.datatransfer.DataFlavor.imageFlavor}; }
+                            @Override public boolean isDataFlavorSupported(java.awt.datatransfer.DataFlavor f) { return java.awt.datatransfer.DataFlavor.imageFlavor.equals(f); }
+                            @Override public Object getTransferData(java.awt.datatransfer.DataFlavor f) { return img; }
+                        }, null);
+                }
+                recordXHistory("整点就绪(待发)", draft.headlineSymbols(), "战报与配图已生成，点击「半自动发推」即可发布", "");
+                notifySystem("1H 战报已生成 · " + draft.headlineSymbols(), "发现高分异动标的，配图已就绪，可一键发推！");
+                SwingUtilities.invokeLater(() -> xPostStatus.setText("整点发现异动 (" + draft.headlineSymbols() + ")：已生成文案与高清配图，点击「半自动发推」即可发布！"));
+            }
+        } catch (Exception ex) {
+            String err = "整点自动发推异常：" + ex.getMessage();
+            recordXHistory("整点异常", "—", err, "");
+            append("【1h自动发推异常】" + ex.getMessage());
+            SwingUtilities.invokeLater(() -> xPostStatus.setText(err));
+        }
+    }
+
+    void openXCredentialsDialog() {
+        JPasswordField apiKeyF = new JPasswordField(34);
+        JPasswordField apiSecF = new JPasswordField(34);
+        JPasswordField accTokF = new JPasswordField(34);
+        JPasswordField accSecF = new JPasswordField(34);
+
+        JPanel form = new JPanel(new GridLayout(0, 1, 4, 4));
+        form.add(new JLabel("<html><b>配置 X (Twitter) 官方 API v2 密钥（OAuth 1.0a User Context）</b><br>"
+            + "<font color='#6e7174'>申请路径：developer.x.com -> 创建 App -> User authentication settings 设为 <b>Read and Write</b><br>"
+            + "然后在 Keys and tokens 页生成以下 4 项（加密存储于 " + WalletVault.storageDisplayName() + "，绝不明文落盘）：</font></html>"));
+        form.add(new JLabel("1. API Key (Consumer Key)："));
+        form.add(apiKeyF);
+        form.add(new JLabel("2. API Key Secret (Consumer Secret)："));
+        form.add(apiSecF);
+        form.add(new JLabel("3. Access Token（须开启 Read and Write 后生成）："));
+        form.add(accTokF);
+        form.add(new JLabel("4. Access Token Secret："));
+        form.add(accSecF);
+
+        Object[] options = {"加密保存到本机", "清除已存密钥", "取消"};
+        int choice = JOptionPane.showOptionDialog(this, form, "X (Twitter) API 安全配置",
+            JOptionPane.YES_NO_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE, null, options, options[0]);
+
+        if (choice == 0) {
+            String k1 = new String(apiKeyF.getPassword()).trim();
+            String s1 = new String(apiSecF.getPassword()).trim();
+            String t2 = new String(accTokF.getPassword()).trim();
+            String s2 = new String(accSecF.getPassword()).trim();
+            TwitterPublisher.XCredentials creds = new TwitterPublisher.XCredentials(k1, s1, t2, s2);
+            if (!creds.isComplete()) {
+                JOptionPane.showMessageDialog(this, "4 项密钥均不能为空且须为合法 ASCII 字符。");
+                return;
+            }
+            xPostWorker.submit(() -> {
+                try {
+                    WalletVault.saveXCredentials(creds);
+                    savedXCreds = creds;
+                    SwingUtilities.invokeLater(() -> {
+                        updateXCredStatusUi();
+                        xPostStatus.setText("X API 密钥已加密保存到 " + WalletVault.storageDisplayName() + "，现可使用全自动无人值守发推！");
+                    });
+                } catch (Exception ex) {
+                    SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(this, "保存 X 凭据失败：" + ex.getMessage()));
+                }
+            });
+        } else if (choice == 1) {
+            xPostWorker.submit(() -> {
+                try {
+                    WalletVault.deleteXCredentials();
+                    savedXCreds = null;
+                    SwingUtilities.invokeLater(() -> {
+                        updateXCredStatusUi();
+                        xPostStatus.setText("已从 " + WalletVault.storageDisplayName() + " 清除 X API 密钥，自动切换回浏览器半自动模式。");
+                    });
+                } catch (Exception ex) {
+                    SwingUtilities.invokeLater(() -> xPostStatus.setText("清除凭据失败：" + ex.getMessage()));
+                }
+            });
+        }
+    }
+
+    void restoreXCredentials() {
+        xPostWorker.submit(() -> {
+            try {
+                if (!WalletVault.hasXCredentials()) {
+                    SwingUtilities.invokeLater(this::updateXCredStatusUi);
+                    return;
+                }
+                TwitterPublisher.XCredentials loaded = WalletVault.loadXCredentials();
+                if (loaded.isComplete()) {
+                    savedXCreds = loaded;
+                    append("已从 " + WalletVault.storageDisplayName() + " 恢复 X (Twitter) API 凭据。");
+                }
+                SwingUtilities.invokeLater(this::updateXCredStatusUi);
+            } catch (Exception ex) {
+                append("读取 X API 凭据失败：" + ex.getMessage());
+            }
+        });
+    }
+
+    void updateXCredStatusUi() {
+        boolean ready = savedXCreds != null && savedXCreds.isComplete();
+        xCredStatusLabel.setText(ready
+            ? "● 已连接 X API（全自动模式就绪）"
+            : "○ 未配 API（当前为浏览器半自动模式）");
+        xCredStatusLabel.setForeground(ready ? GREEN : MUTED);
+    }
+
+    void recordXHistory(String mode, String symbols, String resultText, String url) {
+        String stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("MM-dd HH:mm:ss"));
+        SwingUtilities.invokeLater(() -> xHistoryModel.insertRow(0, new Object[]{stamp, mode, symbols, resultText, url}));
+        try {
+            Files.createDirectories(xHistoryFile.getParent());
+            String csvLine = stamp + "," + csvSafe(mode) + "," + csvSafe(symbols) + "," + csvSafe(resultText) + "," + csvSafe(url) + "\n";
+            Files.writeString(xHistoryFile, csvLine, StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+        } catch (IOException ignored) {}
+    }
+
+    void loadXPostHistory() {
+        try {
+            if (!Files.exists(xHistoryFile)) return;
+            List<String> lines = Files.readAllLines(xHistoryFile, StandardCharsets.UTF_8);
+            int start = Math.max(0, lines.size() - 50);
+            SwingUtilities.invokeLater(() -> {
+                for (int i = lines.size() - 1; i >= start; i--) {
+                    String[] p = lines.get(i).split(",", 5);
+                    if (p.length >= 4) {
+                        xHistoryModel.addRow(new Object[]{p[0], p[1], p[2], p[3], p.length == 5 ? p[4] : ""});
+                    }
+                }
+            });
+        } catch (IOException ignored) {}
+    }
+
+    private static String csvSafe(String s) {
+        return s == null ? "" : s.replace(",", " ").replace("\n", " ").replace("\r", " ").trim();
+    }
+
     JPanel buildAnomalyPage() {
         JPanel controls = new JPanel();
         controls.setOpaque(false);
@@ -1505,6 +2097,11 @@ public class AlphaMonitor extends JFrame {
     }
 
     void pushAnomalyEventToUi(PositionAnomalyMonitor.AnomalyEvent ev) {
+        long nowMs = System.currentTimeMillis();
+        recentAnomaliesWindow.addLast(new TimedAnomaly(nowMs, ev));
+        while (!recentAnomaliesWindow.isEmpty() && nowMs - recentAnomaliesWindow.peekFirst().atMs() > 3600_000L) {
+            recentAnomaliesWindow.pollFirst();
+        }
         anomalyModel.insertRow(0, new Object[]{
             ev.time(), ev.symbol(), ev.category(), ev.magnitude(), ev.detail(), ev.refTarget(), ev.contractAddress()
         });
@@ -1975,6 +2572,8 @@ public class AlphaMonitor extends JFrame {
             for (JButton other : navButtons) other.setBackground(other == button ? Color.WHITE : SIDEBAR);
             if ("futures".equals(target) && futuresRowMap.isEmpty() && (futuresTask == null || futuresTask.isCancelled())) {
                 futuresWorker.submit(() -> runFuturesRefresh(true));
+            } else if ("xpost".equals(target) && currentXDraft == null) {
+                xPostWorker.submit(() -> generateHourlyPreview(false));
             }
         });
         return button;
