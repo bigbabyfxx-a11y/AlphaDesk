@@ -1,9 +1,9 @@
 # ◈ AlphaDesk
 
-**全链币安 Alpha 永续合约异动排行 × BSC 站内筹码流向穿透桌面终端（Windows & macOS）**
+**全链币安 Alpha 永续合约异动排行 × BSC 站内筹码流向穿透终端（Windows · macOS · iOS）**
 
-![Version](https://img.shields.io/badge/version-v5.2.0-108f6e)
-![Platform](https://img.shields.io/badge/platform-Windows%20x64%20%7C%20macOS-blue)
+![Version](https://img.shields.io/badge/version-v5.3.0-108f6e)
+![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20iOS-blue)
 ![Java](https://img.shields.io/badge/Java-21%20Bundled-orange)
 ![License](https://img.shields.io/badge/license-MIT-lightgrey)
 
@@ -52,9 +52,10 @@
 
 | 操作系统 | 推荐下载文件 | 说明 |
 | --- | --- | --- |
-| **Windows 10 / 11 (64位)** | `AlphaDesk-v5.2.0-Windows-x64-Setup.exe` | 标准安装包（自动创建桌面快捷方式与开始菜单项） |
-| **Windows 免安装绿色版** | `AlphaDesk-v5.2.0-Windows-x64-Portable.zip` | 解压后直接双击 `AlphaDesk\AlphaDesk.exe` 即可运行 |
-| **macOS (Apple Silicon M1~M4)** | `AlphaDesk-v5.2.0-macOS-arm64.dmg` | 打开后将 `AlphaDesk` 拖入 `Applications` 即可 |
+| **Windows 10 / 11 (64位)** | `AlphaDesk-v5.3.0-Windows-x64-Setup.exe` | 标准安装包（自动创建桌面快捷方式与开始菜单项） |
+| **Windows 免安装绿色版** | `AlphaDesk-v5.3.0-Windows-x64-Portable.zip` | 解压后直接双击 `AlphaDesk\AlphaDesk.exe` 即可运行 |
+| **macOS (Apple Silicon M1~M4)** | `AlphaDesk-v5.3.0-macOS-arm64.dmg` | 打开后将 `AlphaDesk` 拖入 `Applications` 即可 |
+| **iOS 原生手机版 (iPhone/iPad)** | `AlphaDesk-iOS-Sideload.ipa` | 支持免费 Apple ID 通过 Sideloadly/AltStore 或 Xcode 自签安装（见 [iOS安装教程](ios/README-iOS安装教程.md)） |
 
 > **首次打开系统安全提示说明（开源未商业公证软件通用）**：
 > - **macOS**：首次打开若提示“无法验证开发者”，请在访达（Finder）中**按住 Control 键点击应用 -> 选择「打开」**；或在终端执行一次：

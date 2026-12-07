@@ -7,7 +7,7 @@ SHA256SUMS.txt
 .DS_Store
 Thumbs.db
 
-# IDE files
+# IDE & Xcode user state
 .idea/
 .vscode/
 *.iml
@@ -16,6 +16,10 @@ Thumbs.db
 .classpath
 .project
 .settings/
+xcuserdata/
+DerivedData/
+*.xcworkspace/xcuserdata/
+ios/AlphaDeskIOS/build/
 
 # Never commit local credentials, vaults, logs, or user data
 *.vault

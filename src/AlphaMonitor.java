@@ -24,7 +24,7 @@ import java.util.List;
 import java.util.concurrent.*;
 
 public class AlphaMonitor extends JFrame {
-    static final String VERSION = "v5.2.0";
+    static final String VERSION = "v5.3.0";
     static final String URL = "https://www.binance.com/bapi/defi/v1/public/wallet-direct/buw/wallet/cex/alpha/all/token/list";
     static final int MAX_CUSTOM_CONTRACTS = 60;
     static final int MAX_TRACKED_ADDRESSES = 20;

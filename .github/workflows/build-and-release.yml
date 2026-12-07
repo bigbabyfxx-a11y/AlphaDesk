@@ -1,4 +1,4 @@
-name: Build & Release (Windows + macOS)
+name: Build & Release (Windows + macOS + iOS)
 
 on:
   push:
@@ -14,9 +14,9 @@ on:
         default: false
         type: boolean
       release_tag:
-        description: 'Release tag name (e.g. v5.2.0) when publishing manually'
+        description: 'Release tag name (e.g. v5.3.0) when publishing manually'
         required: false
-        default: 'v5.2.0'
+        default: 'v5.3.0'
         type: string
 
 permissions:
@@ -24,7 +24,7 @@ permissions:
 
 jobs:
   build-macos:
-    name: macOS (Apple Silicon .dmg & .app)
+    name: macOS (.dmg) & iOS (.ipa)
     runs-on: macos-latest
     steps:
       - name: Checkout repository
@@ -43,13 +43,30 @@ jobs:
           ./build-mac.sh --dmg --zip
           cp target/alpha-bsc-monitor-*.jar target/dist/AlphaDesk-CrossPlatform-Java21.jar
 
-      - name: Upload macOS Artifacts
+      - name: Build iOS Native SwiftUI App (.ipa for Free Apple ID Sideload / Xcode)
+        run: |
+          xcodebuild \
+            -project ios/AlphaDeskIOS/AlphaDeskIOS.xcodeproj \
+            -target AlphaDeskIOS \
+            -sdk iphoneos \
+            -configuration Release \
+            SYMROOT="$(pwd)/target/ios-build" \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+          mkdir -p target/ios-ipa/Payload
+          cp -R target/ios-build/Release-iphoneos/AlphaDesk.app target/ios-ipa/Payload/
+          (cd target/ios-ipa && zip -qry "../dist/AlphaDesk-iOS-Sideload.ipa" Payload)
+
+      - name: Upload macOS & iOS Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: AlphaDesk-macOS-arm64
+          name: AlphaDesk-Apple-Packages
           path: |
             target/dist/*.dmg
             target/dist/*.app.zip
+            target/dist/*.ipa
             target/dist/AlphaDesk-CrossPlatform-Java21.jar
 
   build-windows:
@@ -109,11 +126,12 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.release_tag }}
-          name: AlphaDesk ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.release_tag }} (Windows & macOS)
+          name: AlphaDesk ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.release_tag }} (Windows, macOS & iOS)
           generate_release_notes: true
           files: |
             release-assets/*.exe
             release-assets/*.zip
             release-assets/*.dmg
+            release-assets/*.ipa
             release-assets/*.jar
             release-assets/SHA256SUMS.txt

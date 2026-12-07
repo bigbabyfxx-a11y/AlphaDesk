@@ -3,7 +3,7 @@ set -eu
 
 CDPATH="" cd -- "$(dirname -- "$0")"
 
-VERSION="5.2.0"
+VERSION="5.3.0"
 BUILD_DMG=0
 BUILD_ZIP=0
 for arg in "$@"; do
