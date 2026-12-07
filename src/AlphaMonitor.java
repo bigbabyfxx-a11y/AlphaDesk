@@ -24,7 +24,7 @@ import java.util.List;
 import java.util.concurrent.*;
 
 public class AlphaMonitor extends JFrame {
-    static final String VERSION = "v5.3.0";
+    static final String VERSION = "v5.4.0";
     static final String URL = "https://www.binance.com/bapi/defi/v1/public/wallet-direct/buw/wallet/cex/alpha/all/token/list";
     static final int MAX_CUSTOM_CONTRACTS = 60;
     static final int MAX_TRACKED_ADDRESSES = 20;
@@ -159,6 +159,13 @@ public class AlphaMonitor extends JFrame {
     final JLabel futuresCountBadge = new JLabel("全链 0 条");
     final JLabel futuresStatus = new JLabel("点击「立即刷新全链排行」或开启自动监控，实时扫描全链（ETH/SOL/BSC/Base/Arb/Sui）已上币安永续合约的 Alpha 项目。");
     volatile long lastFuturesRefreshAtMs = 0L;
+
+    // Customizable Alert Rules & Apple iOS Bark Push (v5.4.0)
+    final Path alertRulesFile = baseDir.resolve("alert-rules.properties");
+    final MobilePushNotifier mobilePush = new MobilePushNotifier();
+    volatile MobilePushNotifier.FuturesAlertRules futuresAlertRules = MobilePushNotifier.FuturesAlertRules.defaults();
+    volatile String savedBarkEndpoint = "";
+    final JLabel futuresAlertBadge = new JLabel("提醒：甜区≥80分");
 
     // 1-Hour Summary & X (Twitter) Smart Auto-Publisher (v5.2.0)
     record TimedAnomaly(long atMs, PositionAnomalyMonitor.AnomalyEvent event) {}
@@ -303,8 +310,10 @@ public class AlphaMonitor extends JFrame {
         });
         setSize(1580, 940);
         setLocationRelativeTo(null);
+        futuresAlertRules = MobilePushNotifier.loadRules(alertRulesFile);
         buildDashboard();
-        append("客户端 " + VERSION + " 已就绪（支持 macOS / Windows 双平台 · 新增 1h 智能总结自动发推 · 本机安全凭据采用 " + WalletVault.storageDisplayName() + "）。真实交易保持关闭。");
+        updateFuturesAlertBadge();
+        append("客户端 " + VERSION + " 已就绪（支持 macOS / Windows 双平台 · 自定义异动提醒 + iPhone Bark 推送 + 手机全屏看板 · 本机凭据采用 " + WalletVault.storageDisplayName() + "）。真实交易保持关闭。");
         if (Files.exists(WalletVault.LEGACY_FILE)) append("检测到旧版 wallet.vault 文件；当前版本使用 " + WalletVault.storageDisplayName() + "，旧文件保持不动。");
         loadTradeLedger();
         updateQuotaLabel();
@@ -313,6 +322,7 @@ public class AlphaMonitor extends JFrame {
         loadAddressSets();
         loadWatchWallet();
         loadXPostHistory();
+        restoreBarkEndpoint();
         restoreXCredentials();
         restoreApiKey();
         restoreConnection();
@@ -539,11 +549,21 @@ public class AlphaMonitor extends JFrame {
         JButton stopFutBtn = new JButton("停止");
         JButton detailCardBtn = new JButton("合约×链上作战卡");
         JButton openBnbFutBtn = new JButton("打开币安合约页");
+        JButton alertCfgBtn = new JButton("🔔 自定义提醒 / 手机Bark推送");
+        JButton mobileWebBtn = new JButton("📱 手机全屏看板");
         styleButton(refreshBtn, false);
         styleButton(autoBtn, true);
         styleButton(stopFutBtn, false);
         styleButton(detailCardBtn, false);
         styleButton(openBnbFutBtn, false);
+        styleButton(alertCfgBtn, false);
+        styleButton(mobileWebBtn, false);
+
+        futuresAlertBadge.setOpaque(true);
+        futuresAlertBadge.setBackground(new Color(231, 246, 240));
+        futuresAlertBadge.setForeground(new Color(11, 112, 83));
+        futuresAlertBadge.setFont(new Font(UI_FONT_NAME, Font.BOLD, 12));
+        futuresAlertBadge.setBorder(new EmptyBorder(4, 9, 4, 9));
 
         row1.add(futuresCountBadge);
         row1.add(refreshBtn);
@@ -551,6 +571,8 @@ public class AlphaMonitor extends JFrame {
         row1.add(stopFutBtn);
         row1.add(detailCardBtn);
         row1.add(openBnbFutBtn);
+        row1.add(alertCfgBtn);
+        row1.add(mobileWebBtn);
         row1.add(legend);
 
         JPanel row2 = new JPanel(new FlowLayout(FlowLayout.LEFT, 9, 3));
@@ -561,7 +583,8 @@ public class AlphaMonitor extends JFrame {
         JButton resetFilterBtn = new JButton("重置筛选");
         styleButton(resetFilterBtn, false);
         row2.add(resetFilterBtn);
-        row2.add(muted("提示：点击表头可按潜力分、7日量比、负费率、24h/1h OI 或成交额排序；双击任意行打开「合约×链上全景作战卡」"));
+        row2.add(futuresAlertBadge);
+        row2.add(muted("提示：点击表头可按潜力分、量比、负费率排序；双击任意行打开全景作战卡"));
 
         topBar.add(row1);
         topBar.add(row2);
@@ -585,6 +608,8 @@ public class AlphaMonitor extends JFrame {
         stopFutBtn.addActionListener(e -> stopFuturesMonitoring());
         detailCardBtn.addActionListener(e -> openSelectedFuturesCard());
         openBnbFutBtn.addActionListener(e -> openSelectedBinanceFuturesWeb());
+        alertCfgBtn.addActionListener(e -> openFuturesAlertConfigDialog());
+        mobileWebBtn.addActionListener(e -> openMobileBoardGuideDialog());
 
         // Configure Futures Ranking Table
         futuresSorter = numericSorter(futuresModel, 1, 2, 3, 4, 5, 8);
@@ -701,27 +726,45 @@ public class AlphaMonitor extends JFrame {
             long squeezeCount = rows.stream().filter(r -> r.fundingRatePercent() <= -0.10).count();
             long deepCount = rows.stream().filter(AlphaFuturesMonitor.FuturesRow::deepLoaded).count();
 
-            // Push newly discovered high-score sweet-spot squeezes to Alert Center when monitoring
-            if (!manual || alertedSweetFutures.isEmpty()) {
+            // Evaluate user-customizable Futures Alert Rules + Apple iOS Bark Push (v5.4.0)
+            MobilePushNotifier.FuturesAlertRules curRules = futuresAlertRules;
+            if (curRules.enabled()) {
+                long evalNow = System.currentTimeMillis();
+                int pushedThisCycle = 0;
+                String barkUrl = savedBarkEndpoint;
                 for (AlphaFuturesMonitor.FuturesRow r : rows) {
-                    if ("SWEET".equals(r.stage()) && r.potentialScore() >= 82 && alertedSweetFutures.add(r.perpSymbol())) {
+                    MobilePushNotifier.AlertDecision dec = mobilePush.evaluateFuturesRow(r, curRules, evalNow);
+                    if (dec.shouldAlert()) {
                         String nowStr = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
-                        String summary = String.format(Locale.ROOT, "[%s] 潜力分 %d · 费率 %+.3f%%(%dh) · 24h OI %s · %s",
+                        String summary = String.format(Locale.ROOT, "[%s] 潜力分 %d · 费率 %+.3f%%(%dh) · 7日量比 %s · 1h OI %s · %s",
                             r.chainName(), r.potentialScore(), r.fundingRatePercent(), r.fundingIntervalHours(),
-                            Double.isFinite(r.oiChange24hPercent()) ? String.format(Locale.ROOT, "%+.1f%%", r.oiChange24hPercent()) : "—",
+                            Double.isFinite(r.volumeRatio7d()) ? String.format(Locale.ROOT, "%.1fx", r.volumeRatio7d()) : "—",
+                            Double.isFinite(r.oiChange1hPercent()) ? String.format(Locale.ROOT, "%+.1f%%", r.oiChange1hPercent()) : "—",
                             r.quadrantLabel());
                         SwingUtilities.invokeLater(() -> alertModel.insertRow(0, new Object[]{
                             nowStr,
                             r.alphaSymbol() + " (" + r.perpSymbol() + ")",
-                            "合约起爆甜区",
+                            dec.triggerReason(),
                             new NumericCell(r.change24hPercent(), percentText(r.change24hPercent())),
                             summary,
                             new NumericCell(r.markPrice(), "$" + futuresPriceText(r.markPrice())),
                             r.contractAddress().isEmpty() ? r.perpSymbol() : r.contractAddress()
                         }));
-                        append("【合约起爆甜区】" + r.alphaSymbol() + " [" + r.chainName() + "] · " + summary);
-                        if (!manual) {
-                            notifySystem("合约起爆甜区 · " + r.alphaSymbol(), summary);
+                        append("【" + dec.triggerReason() + "】" + r.alphaSymbol() + " [" + r.chainName() + "] · " + summary);
+                        if (pushedThisCycle < 3) {
+                            pushedThisCycle++;
+                            if (!manual) {
+                                notifySystem(dec.triggerReason() + " · $" + r.alphaSymbol(), summary);
+                            }
+                            if (!barkUrl.isEmpty()) {
+                                xPostWorker.submit(() -> {
+                                    try {
+                                        mobilePush.sendFuturesBarkAlert(barkUrl, r, dec.triggerReason(), curRules);
+                                    } catch (Exception pushEx) {
+                                        append("【Bark 推送异常】$" + r.alphaSymbol() + "：" + pushEx.getMessage());
+                                    }
+                                });
+                            }
                         }
                     }
                 }
@@ -736,6 +779,382 @@ public class AlphaMonitor extends JFrame {
             SwingUtilities.invokeLater(() -> futuresStatus.setText(err));
             append(err);
         }
+    }
+
+    void updateFuturesAlertBadge() {
+        boolean hasBark = savedBarkEndpoint != null && !savedBarkEndpoint.isEmpty();
+        MobilePushNotifier.FuturesAlertRules r = futuresAlertRules;
+        futuresAlertBadge.setText("🔔 " + r.summaryBadge(hasBark));
+        if (!r.enabled()) {
+            futuresAlertBadge.setBackground(new Color(238, 241, 240));
+            futuresAlertBadge.setForeground(MUTED);
+        } else if (hasBark) {
+            futuresAlertBadge.setBackground(new Color(226, 247, 238));
+            futuresAlertBadge.setForeground(new Color(11, 112, 83));
+        } else {
+            futuresAlertBadge.setBackground(new Color(254, 244, 222));
+            futuresAlertBadge.setForeground(new Color(166, 98, 8));
+        }
+    }
+
+    void restoreBarkEndpoint() {
+        xPostWorker.submit(() -> {
+            try {
+                if (!WalletVault.hasBarkEndpoint()) {
+                    SwingUtilities.invokeLater(this::updateFuturesAlertBadge);
+                    return;
+                }
+                String loaded = WalletVault.loadBarkEndpoint();
+                if (!loaded.isEmpty()) {
+                    savedBarkEndpoint = loaded;
+                    append("已从 " + WalletVault.storageDisplayName() + " 恢复 iPhone Bark 手机推送密钥。");
+                }
+                SwingUtilities.invokeLater(this::updateFuturesAlertBadge);
+            } catch (Exception ex) {
+                append("读取 Bark 推送密钥失败：" + ex.getMessage());
+            }
+        });
+    }
+
+    void openMobileBoardGuideDialog() {
+        String url = (futuresAlertRules.mobileBoardUrl() == null || futuresAlertRules.mobileBoardUrl().isBlank())
+            ? MobilePushNotifier.DEFAULT_MOBILE_BOARD_URL
+            : futuresAlertRules.mobileBoardUrl().trim();
+        JPanel box = new JPanel(new BorderLayout(0, 10));
+        box.setPreferredSize(new Dimension(540, 260));
+        JLabel info = new JLabel("<html><b>📱 AlphaDesk iPhone 免签名 · 永不过期全屏手机看板 (PWA)</b><br><br>"
+            + "无需 Sideloadly、无需苹果开发者证书、永远不会 7 天掉签：<br>"
+            + "1. 在 iPhone 自带 <b>Safari 浏览器</b> 打开下方网址：<br>"
+            + "&nbsp;&nbsp;&nbsp;&nbsp;<font color='#108f6e'><b>" + url + "</b></font><br>"
+            + "2. 点击 Safari 底部的 <b>「分享」</b> 按钮 -> 选择 <b>「添加到主屏幕 (Add to Home Screen)」</b>。<br>"
+            + "3. 桌面上会出现独立的深色 <b>AlphaDesk</b> 图标，点开即为沉浸式原生全屏（含全链合约异动评分、BSC 0x73d8 筹码穿透、1h 战报生图）。<br>"
+            + "4. 配合 <b>Bark 推送</b>：手机锁屏收到高分异动通知时，点一下横幅就会自动拉起看板并直接弹出该币的全景作战卡！</html>");
+        info.setFont(new Font(UI_FONT_NAME, Font.PLAIN, 13));
+        box.add(info, BorderLayout.CENTER);
+
+        Object[] opts = {"复制手机看板链接", "在电脑浏览器预览", "去配置 Bark 手机推送", "关闭"};
+        int ch = JOptionPane.showOptionDialog(this, box, "手机全屏看板 (iOS Safari 添加到主屏幕)",
+            JOptionPane.DEFAULT_OPTION, JOptionPane.PLAIN_MESSAGE, null, opts, opts[0]);
+        if (ch == 0) {
+            Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new java.awt.datatransfer.StringSelection(url), null);
+            futuresStatus.setText("已复制手机全屏看板链接（可微信/AirDrop发给手机用 Safari 打开并添加到主屏幕）：" + url);
+        } else if (ch == 1) {
+            try { Desktop.getDesktop().browse(URI.create(url)); } catch (Exception ignored) {}
+        } else if (ch == 2) {
+            openFuturesAlertConfigDialog();
+        }
+    }
+
+    void openFuturesAlertConfigDialog() {
+        MobilePushNotifier.FuturesAlertRules cur = futuresAlertRules;
+
+        JDialog dlg = new JDialog(this, "🔔 自定义高分提醒参数 & iPhone Bark 实时推送设置", true);
+        dlg.setSize(700, 650);
+        dlg.setLocationRelativeTo(this);
+
+        JPanel root = new JPanel(new BorderLayout(0, 12));
+        root.setBackground(CANVAS);
+        root.setBorder(new EmptyBorder(16, 20, 16, 20));
+
+        JPanel form = new JPanel();
+        form.setOpaque(false);
+        form.setLayout(new BoxLayout(form, BoxLayout.Y_AXIS));
+
+        // Card 1: Custom Alert Rule Thresholds
+        JPanel ruleCard = card(new GridBagLayout());
+        GridBagConstraints gc = new GridBagConstraints();
+        gc.insets = new Insets(5, 6, 5, 6);
+        gc.anchor = GridBagConstraints.WEST;
+        gc.fill = GridBagConstraints.HORIZONTAL;
+
+        JCheckBox enableBox = new JCheckBox("启用全链合约异动自动提醒（电脑系统弹窗 + iPhone Bark 锁屏推送）", cur.enabled());
+        enableBox.setOpaque(false);
+        enableBox.setFont(new Font(UI_FONT_NAME, Font.BOLD, 13));
+
+        JComboBox<String> modeCombo = new JComboBox<>(new String[]{
+            "满足「潜力分条件」 【或】 满足「极负费率逼空」（推荐）",
+            "严格同时满足全部已启用条件（AND 组合过滤）"
+        });
+        modeCombo.setSelectedIndex(cur.combineOrExtremeFunding() ? 0 : 1);
+
+        JComboBox<String> stageCombo = new JComboBox<>(new String[]{
+            "仅限「起爆甜区」(自动过滤已暴涨画门盘 · 推荐)",
+            "起爆甜区 + 强异动",
+            "不限阶段（任意合约达到潜力分即提醒）"
+        });
+        stageCombo.setSelectedIndex(Math.max(0, Math.min(2, cur.stageMode())));
+
+        JSpinner minScoreSpin = new JSpinner(new SpinnerNumberModel(Math.max(50, Math.min(98, cur.minScore())), 50, 98, 1));
+        JSpinner minVolSpin = new JSpinner(new SpinnerNumberModel(Math.max(0.0, Math.min(50.0, cur.minVolRatio7d())), 0.0, 50.0, 0.5));
+        JSpinner minOi1hSpin = new JSpinner(new SpinnerNumberModel(Math.max(0.0, Math.min(200.0, cur.minOi1hPct())), 0.0, 200.0, 2.0));
+        JSpinner maxChg24Spin = new JSpinner(new SpinnerNumberModel(Math.max(0.0, Math.min(500.0, cur.maxChange24hPct())), 0.0, 500.0, 5.0));
+        JSpinner extFundSpin = new JSpinner(new SpinnerNumberModel(Math.max(-3.0, Math.min(0.0, cur.extremeFundingPct())), -3.0, 0.0, 0.05));
+        JSpinner cooldownSpin = new JSpinner(new SpinnerNumberModel(Math.max(5, Math.min(1440, cur.cooldownMinutes())), 5, 1440, 15));
+        JCheckBox chainAnomBox = new JCheckBox("同步将 BSC 站内抢筹 (0x73d8) / 大户增减持 / 聪明钱共振推送到手机 Bark", cur.forwardOnChainAnomalies());
+        chainAnomBox.setOpaque(false);
+
+        int rowIdx = 0;
+        gc.gridx = 0; gc.gridy = rowIdx++; gc.gridwidth = 4; gc.weightx = 1.0;
+        ruleCard.add(enableBox, gc);
+
+        gc.gridy = rowIdx++; gc.gridwidth = 1; gc.weightx = 0;
+        ruleCard.add(new JLabel("触发逻辑模式："), gc);
+        gc.gridx = 1; gc.gridwidth = 3; gc.weightx = 1.0;
+        ruleCard.add(modeCombo, gc);
+
+        gc.gridx = 0; gc.gridy = rowIdx++; gc.gridwidth = 1; gc.weightx = 0;
+        ruleCard.add(new JLabel("信号阶段要求："), gc);
+        gc.gridx = 1; gc.gridwidth = 3; gc.weightx = 1.0;
+        ruleCard.add(stageCombo, gc);
+
+        gc.gridx = 0; gc.gridy = rowIdx; gc.gridwidth = 1; gc.weightx = 0;
+        ruleCard.add(new JLabel("最低上涨潜力分 ≥"), gc);
+        gc.gridx = 1; gc.weightx = 0.5;
+        ruleCard.add(minScoreSpin, gc);
+        gc.gridx = 2; gc.weightx = 0;
+        ruleCard.add(new JLabel("最低 7日量比 ≥ (0不限)"), gc);
+        gc.gridx = 3; gc.weightx = 0.5;
+        ruleCard.add(minVolSpin, gc);
+        rowIdx++;
+
+        gc.gridx = 0; gc.gridy = rowIdx; gc.weightx = 0;
+        ruleCard.add(new JLabel("最低 1h OI增幅% ≥ (0不限)"), gc);
+        gc.gridx = 1; gc.weightx = 0.5;
+        ruleCard.add(minOi1hSpin, gc);
+        gc.gridx = 2; gc.weightx = 0;
+        ruleCard.add(new JLabel("最大 24h涨幅% ≤ (0不限·防追高)"), gc);
+        gc.gridx = 3; gc.weightx = 0.5;
+        ruleCard.add(maxChg24Spin, gc);
+        rowIdx++;
+
+        gc.gridx = 0; gc.gridy = rowIdx; gc.weightx = 0;
+        ruleCard.add(new JLabel("极负费率阈值% ≤ (0关闭)"), gc);
+        gc.gridx = 1; gc.weightx = 0.5;
+        ruleCard.add(extFundSpin, gc);
+        gc.gridx = 2; gc.weightx = 0;
+        ruleCard.add(new JLabel("同币冷却(分·跳涨+6分突破)"), gc);
+        gc.gridx = 3; gc.weightx = 0.5;
+        ruleCard.add(cooldownSpin, gc);
+        rowIdx++;
+
+        gc.gridx = 0; gc.gridy = rowIdx++; gc.gridwidth = 4; gc.weightx = 1.0;
+        ruleCard.add(chainAnomBox, gc);
+
+        // Card 2: Apple iOS Bark Push Configuration
+        JPanel barkCard = card(new GridBagLayout());
+        GridBagConstraints bc = new GridBagConstraints();
+        bc.insets = new Insets(5, 6, 5, 6);
+        bc.anchor = GridBagConstraints.WEST;
+        bc.fill = GridBagConstraints.HORIZONTAL;
+
+        boolean alreadyHasBark = savedBarkEndpoint != null && !savedBarkEndpoint.isEmpty();
+        JLabel barkGuide = new JLabel("<html><b>📲 Apple iOS 原生锁屏推送（Bark · 免费免签）</b> — "
+            + (alreadyHasBark ? "<font color='#108f6e'>● 已加密绑定 Bark 密钥（留空保持不变）</font>" : "<font color='#a66208'>○ 尚未绑定 Bark 密钥</font>")
+            + "<br><font color='#6e7174'>iPhone 在 App Store 搜索下载免费 <b>Bark</b> -> 打开复制首页显示的 Key（或 https://api.day.app/你的Key/）粘贴到下方即可：</font></html>");
+
+        JPasswordField barkKeyField = new JPasswordField(28);
+        char defaultEcho = barkKeyField.getEchoChar();
+        JCheckBox showKeyBox = new JCheckBox("显示明文");
+        showKeyBox.setOpaque(false);
+        showKeyBox.addActionListener(e -> barkKeyField.setEchoChar(showKeyBox.isSelected() ? (char) 0 : defaultEcho));
+
+        JComboBox<String> levelCombo = new JComboBox<>(new String[]{
+            "时效性通知 Time-Sensitive（突破专注/勿扰模式 · 推荐）",
+            "重要警告 Critical（突破手机静音开关强制响铃！）",
+            "普通锁屏通知 Active"
+        });
+        levelCombo.setSelectedIndex(Math.max(0, Math.min(2, cur.barkLevelIndex())));
+
+        JComboBox<String> soundCombo = new JComboBox<>(new String[]{
+            "清脆铃声 (bell)",
+            "水晶玻璃音 (glass)",
+            "急促警报 (alarm)",
+            "静音无声 (silence)"
+        });
+        soundCombo.setSelectedIndex(Math.max(0, Math.min(3, cur.barkSoundIndex())));
+
+        JComboBox<String> clickTargetCombo = new JComboBox<>(new String[]{
+            "点通知打开 AlphaDesk 手机全屏看板并弹出该币作战卡（推荐）",
+            "点通知直接跳转币安合约页面"
+        });
+        clickTargetCombo.setSelectedIndex(Math.max(0, Math.min(1, cur.clickTargetIndex())));
+
+        JTextField boardUrlField = new JTextField(
+            (cur.mobileBoardUrl() == null || cur.mobileBoardUrl().isBlank()) ? MobilePushNotifier.DEFAULT_MOBILE_BOARD_URL : cur.mobileBoardUrl(),
+            30
+        );
+
+        int bRow = 0;
+        bc.gridx = 0; bc.gridy = bRow++; bc.gridwidth = 3; bc.weightx = 1.0;
+        barkCard.add(barkGuide, bc);
+
+        bc.gridy = bRow++; bc.gridwidth = 1; bc.weightx = 0;
+        barkCard.add(new JLabel("Bark Key 或推送 URL："), bc);
+        bc.gridx = 1; bc.weightx = 1.0;
+        barkCard.add(barkKeyField, bc);
+        bc.gridx = 2; bc.weightx = 0;
+        barkCard.add(showKeyBox, bc);
+
+        bc.gridx = 0; bc.gridy = bRow++; bc.weightx = 0;
+        barkCard.add(new JLabel("iOS 通知穿透级别："), bc);
+        bc.gridx = 1; bc.gridwidth = 2; bc.weightx = 1.0;
+        barkCard.add(levelCombo, bc);
+
+        bc.gridx = 0; bc.gridy = bRow++; bc.gridwidth = 1; bc.weightx = 0;
+        barkCard.add(new JLabel("手机响铃提示音："), bc);
+        bc.gridx = 1; bc.gridwidth = 2; bc.weightx = 1.0;
+        barkCard.add(soundCombo, bc);
+
+        bc.gridx = 0; bc.gridy = bRow++; bc.gridwidth = 1; bc.weightx = 0;
+        barkCard.add(new JLabel("点击锁屏横幅跳转："), bc);
+        bc.gridx = 1; bc.gridwidth = 2; bc.weightx = 1.0;
+        barkCard.add(clickTargetCombo, bc);
+
+        bc.gridx = 0; bc.gridy = bRow++; bc.gridwidth = 1; bc.weightx = 0;
+        barkCard.add(new JLabel("手机全屏看板网址："), bc);
+        bc.gridx = 1; bc.gridwidth = 2; bc.weightx = 1.0;
+        barkCard.add(boardUrlField, bc);
+
+        form.add(ruleCard);
+        form.add(Box.createVerticalStrut(10));
+        form.add(barkCard);
+
+        java.util.function.Supplier<MobilePushNotifier.FuturesAlertRules> buildRulesFromUi = () ->
+            new MobilePushNotifier.FuturesAlertRules(
+                enableBox.isSelected(),
+                modeCombo.getSelectedIndex() == 0,
+                ((Number) minScoreSpin.getValue()).intValue(),
+                stageCombo.getSelectedIndex(),
+                ((Number) minVolSpin.getValue()).doubleValue(),
+                ((Number) minOi1hSpin.getValue()).doubleValue(),
+                ((Number) maxChg24Spin.getValue()).doubleValue(),
+                ((Number) extFundSpin.getValue()).doubleValue(),
+                ((Number) cooldownSpin.getValue()).intValue(),
+                chainAnomBox.isSelected(),
+                soundCombo.getSelectedIndex(),
+                levelCombo.getSelectedIndex(),
+                clickTargetCombo.getSelectedIndex(),
+                boardUrlField.getText().trim().isEmpty() ? MobilePushNotifier.DEFAULT_MOBILE_BOARD_URL : boardUrlField.getText().trim()
+            );
+
+        JPanel btnRow = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        btnRow.setOpaque(false);
+        JButton testPushBtn = new JButton("📲 发送测试提醒到手机");
+        JButton resetCdBtn = new JButton("清空冷却记录");
+        JButton clearBarkBtn = new JButton("清除Bark密钥");
+        JButton saveBtn = new JButton("保存并生效");
+        JButton cancelBtn = new JButton("取消");
+        styleButton(testPushBtn, false);
+        styleButton(resetCdBtn, false);
+        styleButton(clearBarkBtn, false);
+        styleButton(saveBtn, true);
+        styleButton(cancelBtn, false);
+
+        testPushBtn.addActionListener(e -> {
+            MobilePushNotifier.FuturesAlertRules draftRules = buildRulesFromUi.get();
+            String typed = new String(barkKeyField.getPassword()).trim();
+            String targetBark = !typed.isEmpty() ? typed : savedBarkEndpoint;
+            notifySystem("AlphaDesk 本机测试提醒", "当前规则：" + draftRules.summaryBadge(!targetBark.isEmpty()));
+            if (targetBark == null || targetBark.isEmpty()) {
+                JOptionPane.showMessageDialog(dlg, "已触发电脑本地通知！\n若需测试 iPhone 锁屏推送，请先在上方输入框粘贴 Bark Key。");
+                return;
+            }
+            testPushBtn.setEnabled(false);
+            xPostWorker.submit(() -> {
+                try {
+                    String normalized = MobilePushNotifier.normalizeBarkPushUrl(targetBark);
+                    AlphaFuturesMonitor.FuturesRow sampleRow = futuresMonitor.latestRows().isEmpty() ? null : futuresMonitor.latestRows().get(0);
+                    String sym = sampleRow != null ? sampleRow.perpSymbol() : "";
+                    String jump = mobilePush.targetJumpUrl(sym, draftRules);
+                    String body = sampleRow != null
+                        ? String.format(Locale.ROOT, "测试成功！当前榜首 $%s [%s] 潜力分 %d · 点击横幅直达手机全屏看板",
+                            sampleRow.alphaSymbol(), sampleRow.chainName(), sampleRow.potentialScore())
+                        : "测试成功！当全链出现满足你自定义条件的高分异动时，手机将立即收到锁屏提醒，点击直达全屏看板。";
+                    mobilePush.sendBarkRaw(normalized, "◈ AlphaDesk 手机推送已连通", "自定义阈值：潜力分 ≥ " + draftRules.minScore(), body, jump, draftRules);
+                    SwingUtilities.invokeLater(() -> {
+                        testPushBtn.setEnabled(true);
+                        JOptionPane.showMessageDialog(dlg, "✓ 已成功发送测试推送到你的 iPhone！\n请查看手机锁屏通知（点一下通知可直接打开手机全屏看板）。\n记得点击「保存并生效」保存密钥与参数。");
+                    });
+                } catch (Exception ex) {
+                    SwingUtilities.invokeLater(() -> {
+                        testPushBtn.setEnabled(true);
+                        JOptionPane.showMessageDialog(dlg, "Bark 测试推送失败：" + ex.getMessage());
+                    });
+                }
+            });
+        });
+
+        resetCdBtn.addActionListener(e -> {
+            mobilePush.clearCooldowns();
+            JOptionPane.showMessageDialog(dlg, "已清空所有币种的防刷屏冷却记录，下一轮扫描满足条件将重新提醒。");
+        });
+
+        clearBarkBtn.addActionListener(e -> {
+            xPostWorker.submit(() -> {
+                try {
+                    WalletVault.deleteBarkEndpoint();
+                    savedBarkEndpoint = "";
+                    SwingUtilities.invokeLater(() -> {
+                        barkKeyField.setText("");
+                        updateFuturesAlertBadge();
+                        JOptionPane.showMessageDialog(dlg, "已从 " + WalletVault.storageDisplayName() + " 清除 Bark 密钥。");
+                    });
+                } catch (Exception ex) {
+                    SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(dlg, "清除失败：" + ex.getMessage()));
+                }
+            });
+        });
+
+        saveBtn.addActionListener(e -> {
+            MobilePushNotifier.FuturesAlertRules updated = buildRulesFromUi.get();
+            String typedBark = new String(barkKeyField.getPassword()).trim();
+            String normalizedBark = null;
+            if (!typedBark.isEmpty()) {
+                try {
+                    normalizedBark = MobilePushNotifier.normalizeBarkPushUrl(typedBark);
+                } catch (Exception ex) {
+                    JOptionPane.showMessageDialog(dlg, ex.getMessage());
+                    return;
+                }
+            }
+            String finalBark = normalizedBark;
+            xPostWorker.submit(() -> {
+                try {
+                    MobilePushNotifier.saveRules(alertRulesFile, updated);
+                    futuresAlertRules = updated;
+                    if (finalBark != null) {
+                        WalletVault.saveBarkEndpoint(finalBark);
+                        savedBarkEndpoint = finalBark;
+                    }
+                    mobilePush.clearCooldowns();
+                    SwingUtilities.invokeLater(() -> {
+                        updateFuturesAlertBadge();
+                        futuresStatus.setText("已保存提醒规则：" + updated.summaryBadge(!savedBarkEndpoint.isEmpty()) + "（点击「自动监控 (60s)」即可后台值守推送）");
+                        dlg.dispose();
+                    });
+                } catch (Exception ex) {
+                    SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(dlg, "保存设置失败：" + ex.getMessage()));
+                }
+            });
+        });
+
+        cancelBtn.addActionListener(e -> dlg.dispose());
+
+        btnRow.add(testPushBtn);
+        btnRow.add(resetCdBtn);
+        btnRow.add(clearBarkBtn);
+        btnRow.add(cancelBtn);
+        btnRow.add(saveBtn);
+
+        JScrollPane scroll = new JScrollPane(form);
+        scroll.setBorder(null);
+        scroll.getViewport().setOpaque(false);
+        scroll.setOpaque(false);
+
+        root.add(scroll, BorderLayout.CENTER);
+        root.add(btnRow, BorderLayout.SOUTH);
+        dlg.setContentPane(root);
+        dlg.setVisible(true);
     }
 
     void populateFuturesTable(List<AlphaFuturesMonitor.FuturesRow> rows) {
@@ -2113,6 +2532,24 @@ public class AlphaMonitor extends JFrame {
         });
         append("【持仓异动】" + ev.symbol() + " · " + ev.category() + "（" + ev.magnitude() + "）：" + ev.detail());
         notifySystem("持仓异动 · " + ev.symbol(), ev.category() + " · " + ev.detail());
+
+        MobilePushNotifier.FuturesAlertRules rules = futuresAlertRules;
+        String barkUrl = savedBarkEndpoint;
+        if (rules.enabled() && rules.forwardOnChainAnomalies() && barkUrl != null && !barkUrl.isEmpty()) {
+            xPostWorker.submit(() -> {
+                try {
+                    String jump = mobilePush.targetJumpUrl("", rules);
+                    mobilePush.sendBarkRaw(
+                        barkUrl,
+                        "◈ BSC 筹码异动｜$" + ev.symbol(),
+                        ev.category() + " · " + ev.magnitude(),
+                        ev.detail(),
+                        jump,
+                        rules
+                    );
+                } catch (Exception ignored) {}
+            });
+        }
     }
 
     JPanel buildTrackerPage() {
@@ -4774,10 +5211,35 @@ public class AlphaMonitor extends JFrame {
         }
     }
 
+    static void exportPwaIcons(Path webDir) throws Exception {
+        Files.createDirectories(webDir);
+        for (int size : new int[]{180, 192, 512}) {
+            BufferedImage img = new BufferedImage(size, size, BufferedImage.TYPE_INT_RGB);
+            Graphics2D g2 = img.createGraphics();
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g2.setColor(new Color(11, 14, 19));
+            g2.fillRect(0, 0, size, size);
+            int cx = size / 2, cy = size / 2, r = (int) (size * 0.34);
+            g2.setColor(new Color(16, 185, 129));
+            g2.fillPolygon(new Polygon(new int[]{cx, cx + r, cx, cx - r}, new int[]{cy - r, cy, cy + r, cy}, 4));
+            int ir = (int) (size * 0.145);
+            g2.setColor(new Color(240, 253, 248));
+            g2.fillPolygon(new Polygon(new int[]{cx, cx + ir, cx, cx - ir}, new int[]{cy - ir, cy, cy + ir, cy}, 4));
+            g2.dispose();
+            String fileName = size == 180 ? "apple-touch-icon.png" : ("icon-" + size + ".png");
+            javax.imageio.ImageIO.write(img, "png", webDir.resolve(fileName).toFile());
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         if (args.length == 2 && "--export-icons".equals(args[0])) {
             System.setProperty("java.awt.headless", "true");
             exportPackagingIcons(Paths.get(args[1]));
+            return;
+        }
+        if (args.length == 2 && "--export-pwa-icons".equals(args[0])) {
+            System.setProperty("java.awt.headless", "true");
+            exportPwaIcons(Paths.get(args[1]));
             return;
         }
         configureCrossPlatformDefaults();

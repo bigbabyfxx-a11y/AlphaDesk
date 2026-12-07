@@ -2,7 +2,7 @@
   <modelVersion>4.0.0</modelVersion>
   <groupId>local.codex</groupId>
   <artifactId>alpha-bsc-monitor</artifactId>
-  <version>5.3.0</version>
+  <version>5.4.0</version>
   <name>AlphaDesk</name>
   <description>All-Chain Binance Alpha Perpetual Futures Anomaly &amp; BSC On-Chain Analytics Desktop Terminal</description>
 

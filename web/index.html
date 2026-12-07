@@ -1,0 +1,1087 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0e13" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="AlphaDesk" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
+  <link rel="icon" type="image/png" href="./icon-192.png" />
+  <title>AlphaDesk · 全链合约与筹码终端 v5.4</title>
+  <style>
+    :root {
+      --bg: #0b0e13;
+      --card: #131821;
+      --card-hi: #19202c;
+      --line: #232c3b;
+      --ink: #eef2f7;
+      --muted: #8b97a8;
+      --green: #10b981;
+      --green-bg: rgba(16, 185, 129, 0.14);
+      --amber: #f59e0b;
+      --amber-bg: rgba(245, 158, 11, 0.15);
+      --red: #ef4444;
+      --red-bg: rgba(239, 68, 68, 0.15);
+      --cyan: #06b6d4;
+      --cyan-bg: rgba(6, 182, 212, 0.15);
+      --purple: #a855f7;
+      --purple-bg: rgba(168, 85, 247, 0.16);
+      --safe-top: env(safe-area-inset-top, 0px);
+      --safe-bot: env(safe-area-inset-bottom, 0px);
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0; padding: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "SF Pro Text", "Helvetica Neue", sans-serif;
+      overscroll-behavior-y: none;
+    }
+    body {
+      padding-top: calc(var(--safe-top) + 6px);
+      padding-bottom: calc(var(--safe-bot) + 74px);
+    }
+    .topbar {
+      position: sticky; top: 0; z-index: 30;
+      background: rgba(11, 14, 19, 0.92);
+      backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--line);
+      padding: 10px 14px;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    }
+    .brand { display: flex; align-items: center; gap: 8px; font-weight: 800; font-size: 17px; letter-spacing: 0.2px; }
+    .brand-mark { color: var(--green); font-size: 19px; }
+    .ver-pill {
+      font-size: 11px; font-weight: 700; color: var(--green);
+      background: var(--green-bg); border: 1px solid rgba(16,185,129,0.35);
+      padding: 2px 7px; border-radius: 999px;
+    }
+    .top-actions { display: flex; align-items: center; gap: 7px; }
+    .btn {
+      background: var(--card-hi); color: var(--ink);
+      border: 1px solid var(--line); border-radius: 9px;
+      padding: 7px 11px; font-size: 12px; font-weight: 600;
+      cursor: pointer; display: inline-flex; align-items: center; gap: 5px;
+    }
+    .btn:active { opacity: 0.75; transform: scale(0.98); }
+    .btn-primary { background: var(--green); color: #04130d; border-color: var(--green); font-weight: 700; }
+    .a2hs-banner {
+      margin: 10px 12px 0; padding: 10px 12px;
+      background: linear-gradient(135deg, rgba(16,185,129,0.16), rgba(6,182,212,0.12));
+      border: 1px solid rgba(16,185,129,0.35); border-radius: 12px;
+      font-size: 12px; line-height: 1.45; display: none;
+      align-items: center; justify-content: space-between; gap: 10px;
+    }
+    .kpi-grid {
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px;
+      padding: 10px 12px 6px;
+    }
+    .kpi {
+      background: var(--card); border: 1px solid var(--line);
+      border-radius: 11px; padding: 8px 9px;
+    }
+    .kpi-label { font-size: 10px; color: var(--muted); }
+    .kpi-val { font-size: 16px; font-weight: 800; margin-top: 2px; font-variant-numeric: tabular-nums; }
+    .filter-strip {
+      display: flex; gap: 6px; overflow-x: auto; padding: 6px 12px;
+      scrollbar-width: none;
+    }
+    .filter-strip::-webkit-scrollbar { display: none; }
+    .chip {
+      flex-shrink: 0; padding: 5px 11px; border-radius: 999px;
+      font-size: 12px; font-weight: 600; color: var(--muted);
+      background: var(--card); border: 1px solid var(--line); cursor: pointer;
+    }
+    .chip.active { color: #04130d; background: var(--green); border-color: var(--green); font-weight: 700; }
+    .search-row { padding: 4px 12px 8px; display: flex; gap: 8px; }
+    .search-input {
+      flex: 1; background: var(--card); color: var(--ink);
+      border: 1px solid var(--line); border-radius: 10px;
+      padding: 8px 12px; font-size: 13px; outline: none;
+    }
+    .sort-select {
+      background: var(--card); color: var(--ink);
+      border: 1px solid var(--line); border-radius: 10px;
+      padding: 8px 9px; font-size: 12px; font-weight: 600;
+    }
+    .status-line {
+      padding: 2px 14px 8px; font-size: 11px; color: var(--muted);
+      display: flex; justify-content: space-between; align-items: center;
+    }
+    .card-list { padding: 0 12px; display: flex; flex-direction: column; gap: 9px; }
+    .fcard {
+      background: var(--card); border: 1px solid var(--line);
+      border-radius: 13px; padding: 11px 12px; cursor: pointer;
+      transition: background 0.12s ease;
+    }
+    .fcard:active { background: var(--card-hi); }
+    .fcard.sweet { border-color: rgba(16, 185, 129, 0.42); }
+    .fcard-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+    .sym-wrap { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .sym { font-size: 16px; font-weight: 800; letter-spacing: 0.2px; }
+    .chain-tag {
+      font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 5px;
+      background: rgba(255,255,255,0.07); color: #cbd5e1;
+    }
+    .chain-BSC { background: rgba(245,158,11,0.18); color: #fbbf24; }
+    .chain-Ethereum { background: rgba(99,102,241,0.2); color: #a5b4fc; }
+    .chain-Solana { background: rgba(168,85,247,0.2); color: #d8b4fe; }
+    .chain-Base { background: rgba(59,130,246,0.2); color: #93c5fd; }
+    .pure-tag { font-size: 10px; color: var(--green); font-weight: 700; }
+    .score-box { text-align: right; flex-shrink: 0; }
+    .score-num { font-size: 19px; font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; }
+    .score-stage { font-size: 10px; font-weight: 700; margin-top: 2px; }
+    .metrics-row {
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px;
+      margin-top: 9px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,0.05);
+      font-variant-numeric: tabular-nums;
+    }
+    .m-lbl { font-size: 10px; color: var(--muted); }
+    .m-val { font-size: 12.5px; font-weight: 700; margin-top: 2px; }
+    .pills-row { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+    .pill {
+      font-size: 10.5px; font-weight: 700; padding: 2px 7px; border-radius: 6px;
+      border: 1px solid transparent;
+    }
+    .pill-green { background: var(--green-bg); color: #34d399; border-color: rgba(16,185,129,0.3); }
+    .pill-amber { background: var(--amber-bg); color: #fbbf24; border-color: rgba(245,158,11,0.3); }
+    .pill-cyan  { background: var(--cyan-bg);  color: #22d3ee; border-color: rgba(6,182,212,0.3); }
+    .pill-purple{ background: var(--purple-bg);color: #c084fc; border-color: rgba(168,85,247,0.3); }
+    .pill-red   { background: var(--red-bg);   color: #f87171; border-color: rgba(239,68,68,0.3); }
+    .up { color: var(--green); }
+    .down { color: var(--red); }
+
+    /* Bottom Tab Navigation */
+    .tabbar {
+      position: fixed; left: 0; right: 0; bottom: 0; z-index: 40;
+      background: rgba(13, 17, 24, 0.95);
+      backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+      border-top: 1px solid var(--line);
+      padding: 6px 8px calc(var(--safe-bot) + 6px);
+      display: grid; grid-template-columns: repeat(4, 1fr);
+    }
+    .tab-item {
+      background: none; border: none; color: var(--muted);
+      display: flex; flex-direction: column; align-items: center; gap: 3px;
+      font-size: 11px; font-weight: 600; padding: 4px 0; cursor: pointer;
+    }
+    .tab-item.active { color: var(--green); font-weight: 800; }
+    .tab-ico { font-size: 17px; line-height: 1.1; }
+    .page-sec { display: none; }
+    .page-sec.active { display: block; }
+
+    /* Battle Card Bottom Sheet Modal */
+    .sheet-mask {
+      position: fixed; inset: 0; z-index: 60;
+      background: rgba(0, 0, 0, 0.68); display: none;
+      align-items: flex-end; justify-content: center;
+    }
+    .sheet-mask.open { display: flex; }
+    .sheet {
+      width: 100%; max-width: 640px; max-height: 88vh;
+      background: #11161f; border-top: 1px solid var(--line);
+      border-radius: 20px 20px 0 0;
+      padding: 16px 16px calc(var(--safe-bot) + 18px);
+      overflow-y: auto;
+    }
+    .sheet-handle {
+      width: 40px; height: 4px; border-radius: 4px;
+      background: #334155; margin: 0 auto 12px;
+    }
+    .detail-box {
+      background: var(--card); border: 1px solid var(--line);
+      border-radius: 12px; padding: 11px 12px; margin-top: 10px;
+      font-size: 12.5px; line-height: 1.65;
+    }
+    .detail-title { font-weight: 800; color: var(--green); margin-bottom: 4px; font-size: 13px; }
+    .kv-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; }
+    .kv-k { color: var(--muted); font-size: 11.5px; }
+    .kv-v { font-weight: 700; font-variant-numeric: tabular-nums; }
+    textarea.draft-area {
+      width: 100%; min-height: 135px; background: var(--card); color: var(--ink);
+      border: 1px solid var(--line); border-radius: 12px; padding: 11px;
+      font-size: 13px; line-height: 1.5; font-family: inherit; resize: vertical;
+    }
+    canvas.preview-canvas {
+      width: 100%; height: auto; border-radius: 12px;
+      border: 1px solid var(--line); display: block; margin-top: 10px;
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark">◈</span>
+      <span>AlphaDesk</span>
+      <span class="ver-pill">v5.4 手机端</span>
+    </div>
+    <div class="top-actions">
+      <button class="btn" id="autoToggleBtn" onclick="toggleAutoRefresh()">⏱ 60s自动</button>
+      <button class="btn btn-primary" id="refreshNowBtn" onclick="refreshFutures(true)">↻ 刷新</button>
+    </div>
+  </header>
+
+  <div class="a2hs-banner" id="a2hsBanner">
+    <div>📱 <b>免签全屏提示</b>：点 Safari 底部「分享」→「<b>添加到主屏幕</b>」，即享永不过期的独立全屏 App 体验！</div>
+    <button class="btn" onclick="dismissA2hs()">关闭</button>
+  </div>
+
+  <!-- PAGE 1: ALL-CHAIN FUTURES -->
+  <section class="page-sec active" id="page-futures">
+    <div class="kpi-grid">
+      <div class="kpi"><div class="kpi-label">监控合约</div><div class="kpi-val" id="kpiTotal">—</div></div>
+      <div class="kpi"><div class="kpi-label">起爆甜区</div><div class="kpi-val up" id="kpiSweet">—</div></div>
+      <div class="kpi"><div class="kpi-label">极负费率</div><div class="kpi-val" style="color:#22d3ee" id="kpiSqueeze">—</div></div>
+      <div class="kpi"><div class="kpi-label">深度穿透</div><div class="kpi-val" style="color:#fbbf24" id="kpiDeep">—</div></div>
+    </div>
+
+    <div class="filter-strip" id="stageStrip">
+      <span class="chip active" data-stage="ALL">全部信号</span>
+      <span class="chip" data-stage="SWEET">🟢 起爆甜区</span>
+      <span class="chip" data-stage="SQUEEZE">⚡ 极负费率</span>
+      <span class="chip" data-stage="OI1H">📈 1h OI突增</span>
+      <span class="chip" data-stage="WHALE">🐋 大户背离</span>
+      <span class="chip" data-stage="PURE">★ 纯Alpha</span>
+      <span class="chip" data-stage="ALL_PERP">🌐 全站永续</span>
+    </div>
+
+    <div class="filter-strip" id="chainStrip">
+      <span class="chip active" data-chain="ALL">全部公链</span>
+      <span class="chip" data-chain="BSC">BSC</span>
+      <span class="chip" data-chain="Ethereum">Ethereum</span>
+      <span class="chip" data-chain="Solana">Solana</span>
+      <span class="chip" data-chain="Base">Base</span>
+      <span class="chip" data-chain="Arbitrum">Arbitrum</span>
+      <span class="chip" data-chain="Sui">Sui</span>
+    </div>
+
+    <div class="search-row">
+      <input class="search-input" id="searchInput" placeholder="搜索代币 / 合约 / 公链（如 RE、PIPPIN）…" oninput="renderFuturesList()" />
+      <select class="sort-select" id="sortSelect" onchange="renderFuturesList()">
+        <option value="score">按潜力分 ↓</option>
+        <option value="funding">按负费率 ↑</option>
+        <option value="oi1h">按 1h OI ↓</option>
+        <option value="volRatio">按 7日量比 ↓</option>
+        <option value="vol24h">按 24h成交额 ↓</option>
+      </select>
+    </div>
+
+    <div class="status-line">
+      <span id="statusText">正在连接币安 U 本位永续合约实时引擎…</span>
+      <span id="clockText"></span>
+    </div>
+
+    <div class="card-list" id="futuresList"></div>
+  </section>
+
+  <!-- PAGE 2: BSC 0x73d8 CHIP ANALYTICS -->
+  <section class="page-sec" id="page-bsc">
+    <div style="padding: 12px 12px 6px; display:flex; justify-content:space-between; align-items:center;">
+      <div>
+        <div style="font-weight:800; font-size:15px;">BSC 站内总仓 (0x73d8) 实时筹码穿透</div>
+        <div style="font-size:11px; color:var(--muted); margin-top:2px;">直连 BSC 公共节点 eth_call 读取币安 Alpha 托管仓锁筹比例与野生前十控盘度</div>
+      </div>
+      <button class="btn btn-primary" onclick="scanBscCustody()">⚡ 立即穿透</button>
+    </div>
+    <div class="status-line"><span id="bscStatus">点击右上角「立即穿透」实时读取热门 BSC Alpha 代币站内锁筹率</span></div>
+    <div class="card-list" id="bscList"></div>
+  </section>
+
+  <!-- PAGE 3: 1H SUMMARY & X CARD -->
+  <section class="page-sec" id="page-brief">
+    <div style="padding: 12px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px;">
+        <div style="font-weight:800; font-size:15px;">过去 1 小时异动战报 · 高清配图</div>
+        <div style="display:flex; gap:6px;">
+          <select class="sort-select" id="briefLang" onchange="generateBrief()">
+            <option value="zh">中文精炼</option>
+            <option value="en">English</option>
+          </select>
+          <button class="btn btn-primary" onclick="generateBrief()">↻ 生成</button>
+        </div>
+      </div>
+      <textarea class="draft-area" id="briefText"></textarea>
+      <div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:10px;">
+        <button class="btn btn-primary" onclick="shareToX()">🐦 一键拉起 X 发推</button>
+        <button class="btn" onclick="systemShareCard()">📤 系统分享配图(iOS)</button>
+        <button class="btn" onclick="copyBriefText()">📋 复制文案</button>
+      </div>
+      <div style="font-size:11px; color:var(--muted); margin-top:10px;">1200×675 深色量化排行榜高清图（在 iPhone 上可点「系统分享配图」或长按保存图片）：</div>
+      <canvas id="xCanvas" width="1200" height="675" class="preview-canvas"></canvas>
+    </div>
+  </section>
+
+  <!-- PAGE 4: BARK PUSH & ALERT GUIDE -->
+  <section class="page-sec" id="page-alerts">
+    <div style="padding: 12px;">
+      <div class="detail-box" style="margin-top:0;">
+        <div class="detail-title">🔔 如何在 iPhone 收到高分起爆锁屏响铃提醒？</div>
+        <div>
+          1. 在 iPhone App Store 免费下载 <b>Bark</b>（开源苹果原生 APNs 推送工具，永不掉签）。<br/>
+          2. 打开 Bark 复制首页专属 Key。<br/>
+          3. 在电脑端 <b>AlphaDesk v5.4.0</b>「全链合约异动」页点击 <b>「🔔 自定义提醒 / 手机Bark推送」</b>，填入你的 Bark Key，并自由设置：<br/>
+          &nbsp;&nbsp;• <b>最低上涨潜力分</b>（如 ≥ 80 分）与阶段（仅起爆甜区）<br/>
+          &nbsp;&nbsp;• <b>7日量比 / 1h OI 增幅 / 24h防追高涨幅上限</b><br/>
+          &nbsp;&nbsp;• <b>极负费率轧空阈值</b>（如 ≤ -0.25%）与专注模式穿透响铃<br/>
+          4. 当出现高分标的时，iPhone 锁屏立即弹窗响铃；<b>轻点通知横幅即自动打开本全屏看板并弹出该币作战卡！</b>
+        </div>
+      </div>
+
+      <div class="detail-box">
+        <div class="detail-title">🔊 手机端前台盯盘声音提醒（当前页面打开时生效）</div>
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; margin-top:6px;">
+          <span>前台发现甜区潜力分 ≥ <b id="localScoreVal">80</b> 分时发出提示音</span>
+          <input type="range" min="65" max="95" value="80" oninput="setLocalAlertScore(this.value)" />
+        </div>
+        <div style="margin-top:8px;">
+          <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
+            <input type="checkbox" id="localBeepBox" checked /> 启用手机页面前台蜂鸣提醒（配合右上角「60s自动」使用）
+          </label>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- BATTLE CARD MODAL -->
+  <div class="sheet-mask" id="battleMask" onclick="if(event.target===this)closeSheet()">
+    <div class="sheet" id="battleSheet"></div>
+  </div>
+
+  <!-- BOTTOM NAVIGATION -->
+  <nav class="tabbar">
+    <button class="tab-item active" onclick="switchTab('futures', this)"><span class="tab-ico">📊</span><span>全链合约</span></button>
+    <button class="tab-item" onclick="switchTab('bsc', this)"><span class="tab-ico">🛡️</span><span>BSC筹码</span></button>
+    <button class="tab-item" onclick="switchTab('brief', this)"><span class="tab-ico">🖼️</span><span>1h战报</span></button>
+    <button class="tab-item" onclick="switchTab('alerts', this)"><span class="tab-ico">🔔</span><span>提醒配置</span></button>
+  </nav>
+
+<script>
+const ALPHA_LIST_URL = "https://www.binance.com/bapi/defi/v1/public/wallet-direct/buw/wallet/cex/alpha/all/token/list";
+const FAPI = "https://fapi.binance.com";
+const BSC_RPC = "https://bsc-dataseed-public.bnbchain.org";
+const ALPHA_CUSTODY = "73d8bd54f7cf5fab43fe4ef40a62d390644946db";
+const CHAIN_MAP = {"56":"BSC","1":"Ethereum","CT_501":"Solana","501":"Solana","8453":"Base","42161":"Arbitrum","784":"Sui","CT_784":"Sui"};
+
+let allRows = [];
+let cachedAlphaTokens = [];
+let activeStage = "ALL";
+let activeChain = "ALL";
+let autoTimer = null;
+let localMinScore = 80;
+const alertedLocalSet = new Set();
+const urlParams = new URLSearchParams(location.search);
+let pendingDeepSym = (urlParams.get("sym") || "").toUpperCase();
+
+function initPwaBanner() {
+  const isStandalone = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+  if (!isStandalone && !localStorage.getItem("ad_hide_a2hs")) {
+    document.getElementById("a2hsBanner").style.display = "flex";
+  }
+}
+function dismissA2hs() {
+  localStorage.setItem("ad_hide_a2hs", "1");
+  document.getElementById("a2hsBanner").style.display = "none";
+}
+
+function switchTab(id, btn) {
+  document.querySelectorAll(".page-sec").forEach(el => el.classList.remove("active"));
+  document.getElementById("page-" + id).classList.add("active");
+  document.querySelectorAll(".tab-item").forEach(b => b.classList.remove("active"));
+  btn.classList.add("active");
+  if (id === "brief" && allRows.length) generateBrief();
+  if (id === "bsc" && !document.getElementById("bscList").children.length) scanBscCustody();
+}
+
+document.querySelectorAll("#stageStrip .chip").forEach(c => {
+  c.onclick = () => {
+    document.querySelectorAll("#stageStrip .chip").forEach(x => x.classList.remove("active"));
+    c.classList.add("active");
+    const nextStage = c.dataset.stage;
+    const switchedAllPerp = (activeStage === "ALL_PERP") !== (nextStage === "ALL_PERP");
+    activeStage = nextStage;
+    if (switchedAllPerp) refreshFutures(false);
+    else renderFuturesList();
+  };
+});
+document.querySelectorAll("#chainStrip .chip").forEach(c => {
+  c.onclick = () => {
+    document.querySelectorAll("#chainStrip .chip").forEach(x => x.classList.remove("active"));
+    c.classList.add("active");
+    activeChain = c.dataset.chain;
+    renderFuturesList();
+  };
+});
+
+function setLocalAlertScore(v) {
+  localMinScore = Number(v) || 80;
+  document.getElementById("localScoreVal").textContent = localMinScore;
+}
+
+function playBeep() {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(880, ctx.currentTime);
+    osc.frequency.setValueAtTime(1174, ctx.currentTime + 0.11);
+    gain.gain.setValueAtTime(0.16, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
+    osc.connect(gain); gain.connect(ctx.destination);
+    osc.start(); osc.stop(ctx.currentTime + 0.36);
+  } catch (_) {}
+}
+
+function toggleAutoRefresh() {
+  const btn = document.getElementById("autoToggleBtn");
+  if (autoTimer) {
+    clearInterval(autoTimer); autoTimer = null;
+    btn.classList.remove("btn-primary");
+    btn.textContent = "⏱ 60s自动";
+  } else {
+    autoTimer = setInterval(() => refreshFutures(false), 60000);
+    btn.classList.add("btn-primary");
+    btn.textContent = "● 监控中";
+    refreshFutures(false);
+  }
+}
+
+async function fetchJson(url, timeoutMs = 10000) {
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const r = await fetch(url, { signal: ctrl.signal });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    return await r.json();
+  } finally {
+    clearTimeout(t);
+  }
+}
+
+async function loadAlphaCatalog() {
+  if (cachedAlphaTokens.length > 50) return cachedAlphaTokens;
+  try {
+    const live = await fetchJson(ALPHA_LIST_URL, 5500);
+    if (live && Array.isArray(live.data) && live.data.length) {
+      cachedAlphaTokens = live.data;
+      return cachedAlphaTokens;
+    }
+  } catch (_) {}
+  try {
+    const seed = await fetchJson("./alpha-seed.json?t=" + Math.floor(Date.now() / 600000), 6000);
+    const arr = Array.isArray(seed) ? seed : (seed.data || []);
+    if (arr.length) {
+      cachedAlphaTokens = arr;
+      return cachedAlphaTokens;
+    }
+  } catch (_) {}
+  return cachedAlphaTokens;
+}
+
+function normChain(id, raw) {
+  if (CHAIN_MAP[id]) return CHAIN_MAP[id];
+  if (raw && raw.trim()) return raw.trim();
+  return id ? ("Chain#" + id) : "Multi";
+}
+
+function fmtPrice(p) {
+  if (!Number.isFinite(p) || p <= 0) return "—";
+  if (p >= 100) return p.toLocaleString("en-US", {minimumFractionDigits:2, maximumFractionDigits:2});
+  if (p >= 1) return p.toFixed(4);
+  if (p >= 0.01) return p.toFixed(5);
+  return p.toPrecision(4);
+}
+function fmtCompact(n) {
+  if (!Number.isFinite(n) || n <= 0) return "—";
+  if (n >= 1e9) return (n / 1e9).toFixed(2) + "B";
+  if (n >= 1e6) return (n / 1e6).toFixed(2) + "M";
+  if (n >= 1e3) return (n / 1e3).toFixed(1) + "K";
+  return n.toFixed(0);
+}
+function fmtPct(n, d = 1) {
+  if (!Number.isFinite(n)) return "—";
+  return (n >= 0 ? "+" : "") + n.toFixed(d) + "%";
+}
+
+function evaluateRow(r) {
+  const tags = [];
+  const fund = r.fundingRatePercent;
+  const chg24 = r.change24hPercent;
+  const oi1h = r.oiChange1hPercent;
+  const oi4h = r.oiChange4hPercent;
+  const oi24h = r.oiChange24hPercent;
+  const volRatio = r.volumeRatio7d;
+  const topLs = r.topTraderLsRatio;
+  const retLs = r.retailLsRatio;
+
+  let quad = "盘整蓄势";
+  const refOi = Number.isFinite(oi4h) ? oi4h : (Number.isFinite(oi24h) ? oi24h * 0.5 : NaN);
+  if (Number.isFinite(refOi)) {
+    if (chg24 >= 1.5 && refOi >= 3.0) quad = "价涨增仓·真突破";
+    else if (chg24 >= 3.0 && refOi <= -3.0) quad = "价涨减仓·空头回补";
+    else if (chg24 <= -2.0 && refOi >= 4.0) quad = "价跌增仓·空头建仓";
+    else if (chg24 <= -2.0 && refOi <= -4.0) quad = "价跌减仓·多头止损";
+  }
+
+  let score = 36;
+  if (fund <= -0.35) { score += 20; tags.push({t:`极负费率 ${fund.toFixed(2)}%`, c:"green"}); }
+  else if (fund <= -0.10) { score += 15; tags.push({t:`负费率逼空 ${fund.toFixed(2)}%`, c:"green"}); }
+  else if (fund <= -0.02) { score += 8; tags.push({t:"微负费率", c:"cyan"}); }
+  else if (fund >= 0.12) { score -= 14; tags.push({t:`正费率过热 +${fund.toFixed(2)}%`, c:"red"}); }
+
+  if (r.fundingIntervalHours > 0 && r.fundingIntervalHours <= 4) {
+    tags.push({t:`${r.fundingIntervalHours}h高频费率`, c:"purple"});
+    if (fund < -0.03) score += 4;
+  }
+
+  if (Number.isFinite(volRatio)) {
+    if (volRatio >= 5) { score += 15; tags.push({t:`放量 ${volRatio.toFixed(1)}x`, c:"amber"}); }
+    else if (volRatio >= 2.5) { score += 11; tags.push({t:`量比 ${volRatio.toFixed(1)}x`, c:"amber"}); }
+    else if (volRatio >= 1.5) score += 5;
+  } else if (r.marketCapUsd > 0 && r.futuresVolume24hUsd / r.marketCapUsd >= 1.5) {
+    score += 7;
+    tags.push({t:`高换手 ${(r.futuresVolume24hUsd / r.marketCapUsd).toFixed(1)}x`, c:"cyan"});
+  }
+
+  if (Number.isFinite(oi1h)) {
+    if (oi1h >= 12) { score += 14; tags.push({t:`1h OI +${oi1h.toFixed(0)}%`, c:"green"}); }
+    else if (oi1h >= 5) { score += 9; tags.push({t:`1h OI +${oi1h.toFixed(1)}%`, c:"cyan"}); }
+    else if (oi1h <= -8) { score -= 9; tags.push({t:`1h平仓 ${oi1h.toFixed(0)}%`, c:"red"}); }
+  }
+  if (Number.isFinite(oi24h)) {
+    if (oi24h >= 30) { score += 10; tags.push({t:`24h OI +${oi24h.toFixed(0)}%`, c:"green"}); }
+    else if (oi24h >= 12) score += 6;
+    else if (oi24h <= -15) score -= 8;
+  }
+
+  if (Number.isFinite(topLs) && Number.isFinite(retLs)) {
+    if (topLs >= 1.45 && retLs <= 0.75) { score += 12; tags.push({t:`大户多${topLs.toFixed(1)}/散空${retLs.toFixed(2)}`, c:"purple"}); }
+    else if (topLs >= 1.2 && retLs < 0.9) score += 6;
+    else if (topLs < 0.85 && retLs > 1.6) { score -= 10; tags.push({t:"大户偏空·散户接盘", c:"red"}); }
+  }
+
+  if (Number.isFinite(r.oiToMarketCapPercent) && r.oiToMarketCapPercent >= 35) {
+    score += 5;
+    tags.push({t:`OI/市值 ${r.oiToMarketCapPercent.toFixed(0)}%`, c:"amber"});
+  }
+  if (!r.listedBinanceSpot) score += 2;
+
+  let trap = false;
+  if (chg24 >= 48) {
+    score -= 22; trap = true;
+    tags.push({t:`24h已暴涨 +${chg24.toFixed(0)}%`, c:"red"});
+  } else if (chg24 >= 26) {
+    score -= 9;
+    if (Number.isFinite(oi1h) && oi1h < 0) { trap = true; tags.push({t:"高位减仓·防画门", c:"red"}); }
+  } else if (chg24 >= -4 && chg24 <= 18 && ((Number.isFinite(oi24h) && oi24h >= 12) || (Number.isFinite(oi1h) && oi1h >= 5))) {
+    score += 7;
+  }
+  if (fund >= 0.1 && chg24 >= 22) trap = true;
+
+  score = Math.max(5, Math.min(99, Math.round(score)));
+  let stage = "WATCH";
+  if (trap || (chg24 >= 35 && fund > 0.05)) stage = "TRAP";
+  else if (chg24 <= -8 && Number.isFinite(oi24h) && oi24h >= 8 && fund >= 0) stage = "BEAR";
+  else if (score >= 76 && chg24 < 28) stage = "SWEET";
+  else if (score >= 62) stage = "STRONG";
+
+  r.quadrantLabel = quad;
+  r.potentialScore = score;
+  r.stage = stage;
+  r.tags = tags.slice(0, 4);
+  return r;
+}
+
+async function refreshFutures(manual) {
+  const st = document.getElementById("statusText");
+  st.textContent = "正在拉取币安 U 本位永续合约盘口与资金费率…";
+  try {
+    const [alphaList, exch, premArr, tickArr, fundArr] = await Promise.all([
+      loadAlphaCatalog(),
+      fetchJson(FAPI + "/fapi/v1/exchangeInfo"),
+      fetchJson(FAPI + "/fapi/v1/premiumIndex"),
+      fetchJson(FAPI + "/fapi/v1/ticker/24hr"),
+      fetchJson(FAPI + "/fapi/v1/fundingInfo").catch(() => [])
+    ]);
+
+    const perps = new Map();
+    for (const s of (exch.symbols || [])) {
+      if (s.contractType === "PERPETUAL" && s.quoteAsset === "USDT" && s.status === "TRADING") {
+        perps.set(s.symbol, s);
+      }
+    }
+    const premMap = new Map((premArr || []).map(p => [p.symbol, p]));
+    const tickMap = new Map((tickArr || []).map(t => [t.symbol, t]));
+    const fundIntMap = new Map((fundArr || []).map(f => [f.symbol, Number(f.fundingIntervalHours) || 8]));
+
+    const matchedMap = new Map();
+    const useAllPerps = activeStage === "ALL_PERP" || alphaList.length === 0;
+
+    if (!useAllPerps) {
+      for (const a of alphaList) {
+        if (a.offline === true) continue;
+        const sym = String(a.symbol || "").toUpperCase().trim();
+        const cex = String(a.cexCoinName || "").toUpperCase().trim();
+        if (!sym) continue;
+        const cands = [
+          [cex ? cex + "USDT" : "", 1],
+          [sym + "USDT", 1],
+          ["1000" + sym + "USDT", 1000],
+          ["1000000" + sym + "USDT", 1000000]
+        ];
+        let hitSym = null, mult = 1;
+        for (const [c, m] of cands) {
+          if (c && perps.has(c)) { hitSym = c; mult = m; break; }
+        }
+        if (!hitSym) continue;
+        const pr = premMap.get(hitSym), tk = tickMap.get(hitSym);
+        if (!pr || !tk) continue;
+        const mark = Number(pr.markPrice) || Number(tk.lastPrice);
+        if (!(mark > 0)) continue;
+        const aPrice = Number(a.price) || 0;
+        if (aPrice > 0) {
+          const ratio = (mark / mult) / aPrice;
+          if (ratio < 0.50 || ratio > 1.85) continue;
+        }
+        const mcap = Number(a.marketCap) || 0;
+        const prev = matchedMap.get(hitSym);
+        if (prev && prev.marketCapUsd >= mcap) continue;
+        const idxP = Number(pr.indexPrice) || mark;
+        matchedMap.set(hitSym, evaluateRow({
+          alphaSymbol: sym,
+          alphaName: a.name || sym,
+          chainId: String(a.chainId || ""),
+          chainName: normChain(String(a.chainId || ""), a.chainName),
+          contractAddress: a.contractAddress || "",
+          listedBinanceSpot: Boolean(a.listingCex),
+          perpSymbol: hitSym,
+          multiplier: mult,
+          markPrice: mark,
+          indexPrice: idxP,
+          basisPercent: idxP > 0 ? ((mark - idxP) / idxP) * 100 : 0,
+          change24hPercent: Number(tk.priceChangePercent) || 0,
+          futuresVolume24hUsd: Number(tk.quoteVolume) || 0,
+          marketCapUsd: mcap,
+          chainLiquidityUsd: Number(a.liquidity) || 0,
+          fundingRatePercent: (Number(pr.lastFundingRate) || 0) * 100,
+          fundingIntervalHours: fundIntMap.get(hitSym) || 8,
+          volumeRatio7d: NaN, openInterestUsd: NaN,
+          oiChange1hPercent: NaN, oiChange4hPercent: NaN, oiChange24hPercent: NaN,
+          oiToMarketCapPercent: NaN, topTraderLsRatio: NaN, retailLsRatio: NaN,
+          deepLoaded: false
+        }));
+      }
+    }
+
+    // Ensure deep-linked symbol from Bark push (?sym=XXXUSDT) or ALL_PERP mode is always present
+    if (useAllPerps || (pendingDeepSym && perps.has(pendingDeepSym) && !matchedMap.has(pendingDeepSym))) {
+      const targetSyms = useAllPerps ? Array.from(perps.keys()) : [pendingDeepSym];
+      for (const s of targetSyms) {
+        if (matchedMap.has(s)) continue;
+        const pr = premMap.get(s), tk = tickMap.get(s);
+        if (!pr || !tk) continue;
+        const mark = Number(pr.markPrice) || Number(tk.lastPrice);
+        const vol = Number(tk.quoteVolume) || 0;
+        if (!(mark > 0) || (useAllPerps && vol < 3_000_000)) continue;
+        const base = s.replace(/USDT$/, "");
+        const idxP = Number(pr.indexPrice) || mark;
+        matchedMap.set(s, evaluateRow({
+          alphaSymbol: urlParams.get("alpha") && s === pendingDeepSym ? urlParams.get("alpha") : base,
+          alphaName: base,
+          chainId: "",
+          chainName: urlParams.get("chain") && s === pendingDeepSym ? urlParams.get("chain") : (useAllPerps ? "USDT永续" : "Alpha永续"),
+          contractAddress: "",
+          listedBinanceSpot: true,
+          perpSymbol: s,
+          multiplier: 1,
+          markPrice: mark,
+          indexPrice: idxP,
+          basisPercent: idxP > 0 ? ((mark - idxP) / idxP) * 100 : 0,
+          change24hPercent: Number(tk.priceChangePercent) || 0,
+          futuresVolume24hUsd: vol,
+          marketCapUsd: 0,
+          chainLiquidityUsd: 0,
+          fundingRatePercent: (Number(pr.lastFundingRate) || 0) * 100,
+          fundingIntervalHours: fundIntMap.get(s) || 8,
+          volumeRatio7d: NaN, openInterestUsd: NaN,
+          oiChange1hPercent: NaN, oiChange4hPercent: NaN, oiChange24hPercent: NaN,
+          oiToMarketCapPercent: NaN, topTraderLsRatio: NaN, retailLsRatio: NaN,
+          deepLoaded: false
+        }));
+      }
+    }
+
+    allRows = Array.from(matchedMap.values()).sort((a, b) => b.potentialScore - a.potentialScore);
+    renderFuturesList();
+
+    // Phase 2: Deep enrich Top 32 priority symbols (including pendingDeepSym if present)
+    const priority = allRows.slice(0, 32);
+    if (pendingDeepSym) {
+      const dr = matchedMap.get(pendingDeepSym);
+      if (dr && !priority.includes(dr)) priority.unshift(dr);
+    }
+    st.textContent = `已加载 ${allRows.length} 个合约，正在穿透前 ${priority.length} 个热门合约 1h OI / 量比 / 大户多空比…`;
+
+    let idx = 0;
+    async function worker() {
+      while (idx < priority.length) {
+        const row = priority[idx++];
+        await enrichSingleRow(row);
+      }
+    }
+    await Promise.all(Array.from({length: 6}, worker));
+
+    allRows.sort((a, b) => b.potentialScore - a.potentialScore);
+    renderFuturesList();
+    checkLocalForegroundAlerts();
+
+    const nowStr = new Date().toTimeString().slice(0, 8);
+    document.getElementById("clockText").textContent = nowStr;
+    st.textContent = `实时同步完成 · 共 ${allRows.length} 个合约`;
+
+    if (pendingDeepSym) {
+      const target = allRows.find(x => x.perpSymbol === pendingDeepSym);
+      pendingDeepSym = "";
+      if (target) openBattleCard(target.perpSymbol);
+    }
+  } catch (err) {
+    st.textContent = "行情同步异常：" + err.message;
+  }
+}
+
+async function enrichSingleRow(r) {
+  const sym = r.perpSymbol;
+  const [kl, oiHist, topLs, globLs] = await Promise.all([
+    fetchJson(`${FAPI}/fapi/v1/klines?symbol=${sym}&interval=1d&limit=8`, 7000).catch(() => null),
+    fetchJson(`${FAPI}/futures/data/openInterestHist?symbol=${sym}&period=1h&limit=25`, 7000).catch(() => null),
+    fetchJson(`${FAPI}/futures/data/topLongShortPositionRatio?symbol=${sym}&period=1h&limit=2`, 7000).catch(() => null),
+    fetchJson(`${FAPI}/futures/data/globalLongShortAccountRatio?symbol=${sym}&period=1h&limit=2`, 7000).catch(() => null)
+  ]);
+  if (Array.isArray(kl) && kl.length >= 2) {
+    let sum = 0, cnt = 0;
+    for (let i = 0; i < kl.length - 1; i++) {
+      const qv = Number(kl[i][7]);
+      if (qv > 0) { sum += qv; cnt++; }
+    }
+    if (cnt > 0 && sum > 0) r.volumeRatio7d = r.futuresVolume24hUsd / (sum / cnt);
+  }
+  if (Array.isArray(oiHist) && oiHist.length >= 2) {
+    const latest = oiHist[oiHist.length - 1];
+    const latestUsd = Number(latest.sumOpenInterestValue);
+    const latestContracts = Number(latest.sumOpenInterest);
+    if (latestUsd > 0) {
+      r.openInterestUsd = latestUsd;
+      if (r.marketCapUsd > 0) r.oiToMarketCapPercent = (latestUsd / r.marketCapUsd) * 100;
+    }
+    const pctAt = (back) => {
+      if (oiHist.length <= back) return NaN;
+      const oldC = Number(oiHist[oiHist.length - 1 - back].sumOpenInterest);
+      return oldC > 0 ? ((latestContracts - oldC) / oldC) * 100 : NaN;
+    };
+    r.oiChange1hPercent = pctAt(1);
+    r.oiChange4hPercent = pctAt(Math.min(4, oiHist.length - 1));
+    r.oiChange24hPercent = pctAt(oiHist.length - 1);
+  }
+  if (Array.isArray(topLs) && topLs.length) r.topTraderLsRatio = Number(topLs[topLs.length - 1].longShortRatio);
+  if (Array.isArray(globLs) && globLs.length) r.retailLsRatio = Number(globLs[globLs.length - 1].longShortRatio);
+  r.deepLoaded = true;
+  evaluateRow(r);
+}
+
+function checkLocalForegroundAlerts() {
+  if (!autoTimer || !document.getElementById("localBeepBox")?.checked) return;
+  for (const r of allRows) {
+    if (r.stage === "SWEET" && r.potentialScore >= localMinScore && !alertedLocalSet.has(r.perpSymbol)) {
+      alertedLocalSet.add(r.perpSymbol);
+      playBeep();
+      break;
+    }
+  }
+}
+
+function renderFuturesList() {
+  document.getElementById("kpiTotal").textContent = allRows.length;
+  document.getElementById("kpiSweet").textContent = allRows.filter(r => r.stage === "SWEET").length;
+  document.getElementById("kpiSqueeze").textContent = allRows.filter(r => r.fundingRatePercent <= -0.10).length;
+  document.getElementById("kpiDeep").textContent = allRows.filter(r => r.deepLoaded).length;
+
+  const kw = document.getElementById("searchInput").value.trim().toLowerCase();
+  const sortBy = document.getElementById("sortSelect").value;
+
+  let list = allRows.filter(r => {
+    if (activeChain !== "ALL" && r.chainName !== activeChain) return false;
+    if (activeStage === "SWEET" && r.stage !== "SWEET") return false;
+    if (activeStage === "SQUEEZE" && !(r.fundingRatePercent <= -0.10)) return false;
+    if (activeStage === "OI1H" && !(Number.isFinite(r.oiChange1hPercent) && r.oiChange1hPercent >= 6)) return false;
+    if (activeStage === "WHALE" && !(Number.isFinite(r.topTraderLsRatio) && r.topTraderLsRatio >= 1.3 && r.retailLsRatio <= 0.82)) return false;
+    if (activeStage === "PURE" && r.listedBinanceSpot) return false;
+    if (kw) {
+      const hay = `${r.alphaSymbol} ${r.alphaName} ${r.perpSymbol} ${r.chainName} ${r.contractAddress}`.toLowerCase();
+      if (!hay.includes(kw)) return false;
+    }
+    return true;
+  });
+
+  list.sort((a, b) => {
+    if (sortBy === "funding") return a.fundingRatePercent - b.fundingRatePercent;
+    if (sortBy === "oi1h") return (Number.isFinite(b.oiChange1hPercent) ? b.oiChange1hPercent : -999) - (Number.isFinite(a.oiChange1hPercent) ? a.oiChange1hPercent : -999);
+    if (sortBy === "volRatio") return (Number.isFinite(b.volumeRatio7d) ? b.volumeRatio7d : -1) - (Number.isFinite(a.volumeRatio7d) ? a.volumeRatio7d : -1);
+    if (sortBy === "vol24h") return b.futuresVolume24hUsd - a.futuresVolume24hUsd;
+    return b.potentialScore - a.potentialScore;
+  });
+
+  const stageColor = s => s === "SWEET" ? "#10b981" : (s === "STRONG" ? "#f59e0b" : (s === "TRAP" ? "#ef4444" : "#94a3b8"));
+  const stageText = s => s === "SWEET" ? "起爆甜区" : (s === "STRONG" ? "强异动" : (s === "TRAP" ? "防画门" : (s === "BEAR" ? "空头主导" : "观察")));
+
+  const el = document.getElementById("futuresList");
+  el.innerHTML = list.slice(0, 120).map(r => {
+    const chgCls = r.change24hPercent >= 0 ? "up" : "down";
+    const fundCls = r.fundingRatePercent <= -0.05 ? "up" : (r.fundingRatePercent >= 0.08 ? "down" : "");
+    const oiTxt = Number.isFinite(r.oiChange1hPercent) ? fmtPct(r.oiChange1hPercent, 1) : (Number.isFinite(r.oiChange24hPercent) ? fmtPct(r.oiChange24hPercent, 0) : "—");
+    const vrTxt = Number.isFinite(r.volumeRatio7d) ? r.volumeRatio7d.toFixed(1) + "x" : ("$" + fmtCompact(r.futuresVolume24hUsd));
+    return `
+      <div class="fcard ${r.stage === 'SWEET' ? 'sweet' : ''}" onclick="openBattleCard('${r.perpSymbol}')">
+        <div class="fcard-top">
+          <div>
+            <div class="sym-wrap">
+              <span class="sym">$${r.alphaSymbol}${r.multiplier > 1 ? '·' + r.multiplier + 'X' : ''}</span>
+              <span class="chain-tag chain-${r.chainName}">${r.chainName}</span>
+              ${!r.listedBinanceSpot ? '<span class="pure-tag">★纯Alpha</span>' : ''}
+            </div>
+            <div style="font-size:11px; color:var(--muted); margin-top:2px;">${r.quadrantLabel} · 24h量 $${fmtCompact(r.futuresVolume24hUsd)}</div>
+          </div>
+          <div class="score-box" style="color:${stageColor(r.stage)}">
+            <div class="score-num">${r.potentialScore}</div>
+            <div class="score-stage">${stageText(r.stage)}</div>
+          </div>
+        </div>
+        <div class="metrics-row">
+          <div><div class="m-lbl">合约现价</div><div class="m-val">$${fmtPrice(r.markPrice)}</div></div>
+          <div><div class="m-lbl">24H 涨跌</div><div class="m-val ${chgCls}">${fmtPct(r.change24hPercent, 1)}</div></div>
+          <div><div class="m-lbl">费率(${r.fundingIntervalHours}h)</div><div class="m-val ${fundCls}">${r.fundingRatePercent >= 0 ? '+' : ''}${r.fundingRatePercent.toFixed(3)}%</div></div>
+          <div><div class="m-lbl">${Number.isFinite(r.oiChange1hPercent) ? '1h OI' : '量比/成交'}</div><div class="m-val">${Number.isFinite(r.oiChange1hPercent) ? oiTxt : vrTxt}</div></div>
+        </div>
+        ${r.tags.length ? `<div class="pills-row">${r.tags.map(p => `<span class="pill pill-${p.c}">${p.t}</span>`).join('')}</div>` : ''}
+      </div>`;
+  }).join("");
+}
+
+async function openBattleCard(perpSym) {
+  const r = allRows.find(x => x.perpSymbol === perpSym);
+  if (!r) return;
+  if (!r.deepLoaded) {
+    await enrichSingleRow(r);
+    renderFuturesList();
+  }
+  const mask = document.getElementById("battleMask");
+  const sheet = document.getElementById("battleSheet");
+  const dexSlug = {BSC:"bsc",Ethereum:"ethereum",Solana:"solana",Base:"base",Arbitrum:"arbitrum",Sui:"sui"}[r.chainName] || "";
+  const dexUrl = dexSlug && r.contractAddress
+    ? `https://dexscreener.com/${dexSlug}/${r.contractAddress}`
+    : `https://dexscreener.com/search?q=${encodeURIComponent(r.alphaSymbol)}`;
+
+  sheet.innerHTML = `
+    <div class="sheet-handle"></div>
+    <div style="display:flex; justify-content:space-between; align-items:center;">
+      <div>
+        <div style="font-size:20px; font-weight:900;">$${r.alphaSymbol} <span style="font-size:13px; color:var(--muted); font-weight:600;">${r.perpSymbol} · ${r.chainName}</span></div>
+        <div style="font-size:12px; color:var(--muted); margin-top:2px;">${r.quadrantLabel} ${!r.listedBinanceSpot ? '· ★纯Alpha无主站现货抛压' : ''}</div>
+      </div>
+      <div style="text-align:right; color:var(--green);">
+        <div style="font-size:24px; font-weight:900;">${r.potentialScore}分</div>
+        <div style="font-size:11px; font-weight:700;">潜力评分</div>
+      </div>
+    </div>
+
+    <div class="detail-box">
+      <div class="detail-title">1. 期现三价与资金费率逼空结构</div>
+      <div class="kv-grid">
+        <div><div class="kv-k">标记价 (Mark)</div><div class="kv-v">$${fmtPrice(r.markPrice)} (${fmtPct(r.change24hPercent, 2)})</div></div>
+        <div><div class="kv-k">现货指数价 / 基差</div><div class="kv-v">$${fmtPrice(r.indexPrice)} (${fmtPct(r.basisPercent, 2)})</div></div>
+        <div><div class="kv-k">当前资金费率</div><div class="kv-v ${r.fundingRatePercent < 0 ? 'up' : ''}">${r.fundingRatePercent >= 0 ? '+' : ''}${r.fundingRatePercent.toFixed(4)}%</div></div>
+        <div><div class="kv-k">费率结算周期</div><div class="kv-v">每 ${r.fundingIntervalHours} 小时结算</div></div>
+      </div>
+    </div>
+
+    <div class="detail-box">
+      <div class="detail-title">2. 持仓量 (OI) 增速与多空博弈</div>
+      <div class="kv-grid">
+        <div><div class="kv-k">当前总持仓 (OI)</div><div class="kv-v">$${fmtCompact(r.openInterestUsd)}</div></div>
+        <div><div class="kv-k">7日成交量比</div><div class="kv-v">${Number.isFinite(r.volumeRatio7d) ? r.volumeRatio7d.toFixed(2) + 'x' : '—'}</div></div>
+        <div><div class="kv-k">OI 增速 (1h / 4h / 24h)</div><div class="kv-v">${fmtPct(r.oiChange1hPercent)} / ${fmtPct(r.oiChange4hPercent)} / ${fmtPct(r.oiChange24hPercent)}</div></div>
+        <div><div class="kv-k">大户 vs 散户多空比</div><div class="kv-v">${Number.isFinite(r.topTraderLsRatio) ? r.topTraderLsRatio.toFixed(2) : '—'} vs ${Number.isFinite(r.retailLsRatio) ? r.retailLsRatio.toFixed(2) : '—'}</div></div>
+        <div><div class="kv-k">流通市值 / OI占市值</div><div class="kv-v">$${fmtCompact(r.marketCapUsd)} (${Number.isFinite(r.oiToMarketCapPercent) ? r.oiToMarketCapPercent.toFixed(1) + '%' : '—'})</div></div>
+        <div><div class="kv-k">链上池子流动性</div><div class="kv-v">$${fmtCompact(r.chainLiquidityUsd)}</div></div>
+      </div>
+    </div>
+
+    <div id="bscCustodyInline"></div>
+
+    <div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:14px;">
+      <a class="btn btn-primary" style="text-decoration:none;" href="https://www.binance.com/zh-CN/futures/${r.perpSymbol}" target="_blank">⚡ 打开币安合约</a>
+      <a class="btn" style="text-decoration:none;" href="${dexUrl}" target="_blank">📈 DEX Screener</a>
+      ${r.contractAddress ? `<button class="btn" onclick="navigator.clipboard.writeText('${r.contractAddress}');this.textContent='✓ 已复制合约'">📋 复制合约</button>` : ''}
+      <button class="btn" onclick="closeSheet()">关闭</button>
+    </div>
+  `;
+  mask.classList.add("open");
+
+  if (r.chainId === "56" && /^0x[0-9a-fA-F]{40}$/.test(r.contractAddress)) {
+    readSingleBscCustody(r.contractAddress).then(pct => {
+      const box = document.getElementById("bscCustodyInline");
+      if (box && Number.isFinite(pct)) {
+        box.innerHTML = `<div class="detail-box"><div class="detail-title">3. BSC 币安 Alpha 总仓 (0x73d8) 链上直读</div><div>站内实时锁定筹码：<b>${pct.toFixed(2)}%</b> 总供应量（高锁筹意味着链上流通盘极轻）</div></div>`;
+      }
+    }).catch(() => {});
+  }
+}
+
+function closeSheet() {
+  document.getElementById("battleMask").classList.remove("open");
+}
+
+async function ethCallHex(to, data) {
+  const r = await fetch(BSC_RPC, {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({jsonrpc:"2.0", id:1, method:"eth_call", params:[{to, data}, "latest"]})
+  });
+  const j = await r.json();
+  return j.result || "0x0";
+}
+
+async function readSingleBscCustody(tokenAddr) {
+  const [balHex, supHex] = await Promise.all([
+    ethCallHex(tokenAddr, "0x70a08231000000000000000000000000" + ALPHA_CUSTODY),
+    ethCallHex(tokenAddr, "0x18160ddd")
+  ]);
+  const bal = BigInt(balHex === "0x" ? "0x0" : balHex);
+  const sup = BigInt(supHex === "0x" ? "0x0" : supHex);
+  if (sup <= 0n) return NaN;
+  return Number((bal * 10000n) / sup) / 100;
+}
+
+async function scanBscCustody() {
+  const st = document.getElementById("bscStatus");
+  const listEl = document.getElementById("bscList");
+  st.textContent = "正在通过 BSC 公共节点 eth_call 并发读取 0x73d8 币安 Alpha 总仓余额…";
+  const tokens = (await loadAlphaCatalog())
+    .filter(t => String(t.chainId) === "56" && /^0x[0-9a-fA-F]{40}$/.test(t.contractAddress || "") && !t.offline)
+    .sort((a, b) => (Number(b.volume24h) || 0) - (Number(a.volume24h) || 0))
+    .slice(0, 14);
+
+  const results = [];
+  await Promise.all(tokens.map(async t => {
+    try {
+      const pct = await readSingleBscCustody(t.contractAddress);
+      if (Number.isFinite(pct)) results.push({t, pct});
+    } catch (_) {}
+  }));
+  results.sort((a, b) => b.pct - a.pct);
+  st.textContent = `已完成 ${results.length} 个热门 BSC Alpha 代币站内总仓穿透`;
+  listEl.innerHTML = results.map(({t, pct}) => `
+    <div class="fcard">
+      <div class="fcard-top">
+        <div>
+          <div class="sym">$${t.symbol} <span class="chain-tag chain-BSC">BSC</span></div>
+          <div style="font-size:11px; color:var(--muted); margin-top:3px;">市值 $${fmtCompact(Number(t.marketCap))} · 24h量 $${fmtCompact(Number(t.volume24h))}</div>
+        </div>
+        <div class="score-box" style="color:${pct >= 25 ? '#10b981' : '#fbbf24'}">
+          <div class="score-num">${pct.toFixed(2)}%</div>
+          <div class="score-stage">0x73d8 站内仓</div>
+        </div>
+      </div>
+    </div>
+  `).join("");
+}
+
+function generateBrief() {
+  const lang = document.getElementById("briefLang").value;
+  const top = allRows.slice(0, 5);
+  if (!top.length) return;
+  const stamp = new Date().toTimeString().slice(0, 5);
+  let txt = "";
+  if (lang === "en") {
+    txt = `◈ AlphaDesk 1H Perp Squeeze Watch (${stamp})\n`;
+    top.slice(0, 3).forEach((r, i) => {
+      txt += `${i+1}. $${r.alphaSymbol} [${r.chainName}] Score ${r.potentialScore} | ${fmtPct(r.change24hPercent,1)} | FR ${r.fundingRatePercent.toFixed(3)}%${Number.isFinite(r.oiChange1hPercent) ? ' | 1hOI ' + fmtPct(r.oiChange1hPercent,1) : ''}\n`;
+    });
+    txt += `#BinanceAlpha #CryptoQuant`;
+  } else {
+    txt = `◈ AlphaDesk 过去1h全链合约异动观察 (${stamp})\n`;
+    top.slice(0, 3).forEach((r, i) => {
+      txt += `${i+1}. $${r.alphaSymbol} [${r.chainName}] 潜力${r.potentialScore}分｜24h ${fmtPct(r.change24hPercent,1)}｜费率${r.fundingRatePercent.toFixed(3)}%${Number.isFinite(r.oiChange1hPercent) ? '｜1hOI ' + fmtPct(r.oiChange1hPercent,1) : ''}\n`;
+    });
+    txt += `量化多维扫描，警惕高位画门风险 #BinanceAlpha`;
+  }
+  document.getElementById("briefText").value = txt;
+  drawBriefCanvas(top, stamp);
+}
+
+function drawBriefCanvas(rows, stamp) {
+  const c = document.getElementById("xCanvas");
+  const g = c.getContext("2d");
+  g.fillStyle = "#0b0f17"; g.fillRect(0, 0, 1200, 675);
+  g.strokeStyle = "#1f2937"; g.lineWidth = 2; g.strokeRect(24, 24, 1152, 627);
+
+  g.fillStyle = "#10b981"; g.font = "bold 34px -apple-system, PingFang SC, sans-serif";
+  g.fillText("◈ AlphaDesk · 全链合约异动 1H 量化榜", 56, 86);
+  g.fillStyle = "#94a3b8"; g.font = "600 20px -apple-system, sans-serif";
+  g.fillText(`快照时间 ${stamp}  |  覆盖 ETH · SOL · BSC · Base · Arb · Sui`, 56, 122);
+
+  const headers = ["排名 / 标的", "公链", "现价 / 24H", "资金费率", "1h OI / 量比", "潜力评分"];
+  const xs = [56, 330, 480, 690, 865, 1055];
+  g.fillStyle = "#64748b"; g.font = "bold 18px -apple-system, sans-serif";
+  headers.forEach((h, i) => g.fillText(h, xs[i], 172));
+
+  rows.slice(0, 5).forEach((r, idx) => {
+    const y = 195 + idx * 84;
+    g.fillStyle = idx === 0 ? "rgba(16,185,129,0.12)" : "#131a26";
+    g.fillRect(46, y, 1108, 70);
+    g.fillStyle = "#f8fafc"; g.font = "bold 24px -apple-system, sans-serif";
+    g.fillText(`#${idx+1}  $${r.alphaSymbol}`, xs[0], y + 44);
+    g.fillStyle = "#cbd5e1"; g.font = "bold 20px -apple-system, sans-serif";
+    g.fillText(r.chainName, xs[1], y + 43);
+    g.fillStyle = r.change24hPercent >= 0 ? "#10b981" : "#ef4444";
+    g.fillText(`$${fmtPrice(r.markPrice)} (${fmtPct(r.change24hPercent,1)})`, xs[2], y + 43);
+    g.fillStyle = r.fundingRatePercent < 0 ? "#22d3ee" : "#e2e8f0";
+    g.fillText(`${r.fundingRatePercent >= 0 ? '+' : ''}${r.fundingRatePercent.toFixed(3)}%`, xs[3], y + 43);
+    g.fillStyle = "#fbbf24";
+    const oiOrVr = Number.isFinite(r.oiChange1hPercent) ? fmtPct(r.oiChange1hPercent,1) : (Number.isFinite(r.volumeRatio7d) ? r.volumeRatio7d.toFixed(1)+'x' : '—');
+    g.fillText(oiOrVr, xs[4], y + 43);
+    g.fillStyle = "#10b981"; g.font = "900 28px -apple-system, sans-serif";
+    g.fillText(`${r.potentialScore}`, xs[5], y + 45);
+  });
+}
+
+function copyBriefText() {
+  navigator.clipboard.writeText(document.getElementById("briefText").value);
+}
+function shareToX() {
+  const text = document.getElementById("briefText").value;
+  window.open("https://x.com/intent/tweet?text=" + encodeURIComponent(text), "_blank");
+}
+async function systemShareCard() {
+  const c = document.getElementById("xCanvas");
+  c.toBlob(async blob => {
+    if (!blob) return;
+    const file = new File([blob], "alphadesk-1h.png", {type: "image/png"});
+    if (navigator.canShare && navigator.canShare({files: [file]})) {
+      await navigator.share({text: document.getElementById("briefText").value, files: [file]}).catch(() => {});
+    } else {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "alphadesk-1h.png";
+      a.click();
+    }
+  }, "image/png");
+}
+
+initPwaBanner();
+refreshFutures(false);
+</script>
+</body>
+</html>

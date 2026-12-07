@@ -25,6 +25,7 @@ final class WalletVault {
     private static final String RPC_SERVICE = "local.codex.alpha-bsc.rpc";
     private static final String API_SERVICE = "local.codex.alpha-bsc.etherscan";
     private static final String X_AUTH_SERVICE = "local.codex.alpha-bsc.xauth";
+    private static final String BARK_SERVICE = "local.codex.alpha-bsc.bark";
 
     private static final String OS_NAME = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
     private static final boolean IS_MAC = OS_NAME.contains("mac") || OS_NAME.contains("darwin");
@@ -112,6 +113,36 @@ final class WalletVault {
     static boolean hasRpc() throws Exception { return exists(RPC_SERVICE); }
     static boolean hasApiKey() throws Exception { return exists(API_SERVICE); }
     static boolean hasXCredentials() throws Exception { return exists(X_AUTH_SERVICE); }
+    static boolean hasBarkEndpoint() throws Exception { return exists(BARK_SERVICE); }
+
+    static void saveBarkEndpoint(String barkKeyOrUrl) throws Exception {
+        String normalized = MobilePushNotifier.normalizeBarkPushUrl(barkKeyOrUrl);
+        char[] chars = normalized.toCharArray();
+        try {
+            writeSecret(BARK_SERVICE, chars);
+        } finally {
+            Arrays.fill(chars, '\0');
+        }
+    }
+
+    static String loadBarkEndpoint() throws Exception {
+        byte[] data = readSecret(BARK_SERVICE);
+        try {
+            return new String(data, StandardCharsets.US_ASCII).trim();
+        } finally {
+            Arrays.fill(data, (byte) 0);
+        }
+    }
+
+    static void deleteBarkEndpoint() throws Exception {
+        if (IS_MAC) {
+            macRun("delete", null, BARK_SERVICE);
+        } else if (IS_WIN) {
+            Files.deleteIfExists(winVaultFile(BARK_SERVICE));
+        } else {
+            Files.deleteIfExists(portableVaultFile(BARK_SERVICE));
+        }
+    }
 
     static void saveXCredentials(TwitterPublisher.XCredentials creds) throws Exception {
         if (creds == null || !creds.isComplete())
@@ -192,6 +223,7 @@ final class WalletVault {
             case RPC_SERVICE -> "rpc";
             case API_SERVICE -> "etherscan";
             case X_AUTH_SERVICE -> "xauth";
+            case BARK_SERVICE -> "bark";
             default -> throw new IllegalArgumentException("Unsupported service: " + service);
         };
     }

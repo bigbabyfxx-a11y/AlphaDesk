@@ -1,0 +1,62 @@
+name: Deploy AlphaDesk Mobile PWA to GitHub Pages
+
+on:
+  push:
+    branches:
+      - main
+  schedule:
+    - cron: '15 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Refresh live Alpha catalog seed (fallback-safe)
+        run: |
+          python3 - <<'PY'
+          import json, urllib.request
+          url = "https://www.binance.com/bapi/defi/v1/public/wallet-direct/buw/wallet/cex/alpha/all/token/list"
+          keep = ['chainId','chainName','contractAddress','name','symbol','cexCoinName','price','percentChange24h','volume24h','marketCap','liquidity','holders','decimals','listingCex','offline']
+          try:
+              req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 AlphaDesk/5.4", "Accept": "application/json"})
+              with urllib.request.urlopen(req, timeout=15) as r:
+                  raw = json.loads(r.read().decode("utf-8"))
+              data = raw.get("data") or []
+              rows = [{k: t.get(k) for k in keep} for t in data if not t.get("offline")]
+              if len(rows) >= 50:
+                  with open("web/alpha-seed.json", "w", encoding="utf-8") as out:
+                      json.dump({"data": rows}, out, ensure_ascii=False, separators=(",", ":"))
+                  print(f"Refreshed web/alpha-seed.json with {len(rows)} live Alpha tokens.")
+              else:
+                  print("Live response too small; keeping committed web/alpha-seed.json.")
+          except Exception as e:
+              print(f"Live Alpha refresh skipped ({e}); keeping committed web/alpha-seed.json.")
+          PY
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: 'web'
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

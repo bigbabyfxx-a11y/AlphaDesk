@@ -14,9 +14,9 @@ on:
         default: false
         type: boolean
       release_tag:
-        description: 'Release tag name (e.g. v5.3.0) when publishing manually'
+        description: 'Release tag name (e.g. v5.4.0) when publishing manually'
         required: false
-        default: 'v5.3.0'
+        default: 'v5.4.0'
         type: string
 
 permissions:

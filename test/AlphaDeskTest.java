@@ -257,6 +257,80 @@ public class AlphaDeskTest {
         check(!repeatDraft.qualifiedForAutoPost(), "Expected 4h cooldown to suppress duplicate unchanged tweet");
     }
 
+    public void testCustomAlertRulesAndBarkPush() throws Exception {
+        // 1. Bark key & URL normalization
+        check("https://api.day.app/AbCdEf123456".equals(MobilePushNotifier.normalizeBarkPushUrl("AbCdEf123456")),
+            "Bare Bark key normalization failed");
+        check("https://api.day.app/AbCdEf123456".equals(MobilePushNotifier.normalizeBarkPushUrl("https://api.day.app/AbCdEf123456/test")),
+            "Full Bark URL normalization failed");
+        check("https://bark.example.com:8443/MyKey999".equals(MobilePushNotifier.normalizeBarkPushUrl("https://bark.example.com:8443/MyKey999/")),
+            "Self-hosted Bark URL normalization failed");
+
+        // 2. Rules persistence roundtrip
+        Path tmpDir = Files.createTempDirectory("alpha-alert-rules-test");
+        try {
+            Path rulesFile = tmpDir.resolve("alert-rules.properties");
+            MobilePushNotifier.FuturesAlertRules custom = new MobilePushNotifier.FuturesAlertRules(
+                true, false, 84, 1, 2.5, 6.0, 28.0, -0.30, 90, true, 1, 1, 0,
+                "https://bigbabyfxx-a11y.github.io/AlphaDesk/"
+            );
+            MobilePushNotifier.saveRules(rulesFile, custom);
+            MobilePushNotifier.FuturesAlertRules loaded = MobilePushNotifier.loadRules(rulesFile);
+            check(loaded.equals(custom), "Alert rules save/load mismatch: " + loaded);
+        } finally {
+            deleteRecursively(tmpDir);
+        }
+
+        // 3. Rule evaluation: score, 24h anti-chase cap, extreme funding OR, and +6 jump cooldown override
+        MobilePushNotifier engine = new MobilePushNotifier();
+        MobilePushNotifier.FuturesAlertRules defRules = MobilePushNotifier.FuturesAlertRules.defaults(); // minScore=80, SWEET, max24h=30, extFund=-0.25, cd=120m
+
+        AlphaFuturesMonitor.FuturesRow sweet82 = new AlphaFuturesMonitor.FuturesRow(
+            "RE", "Re Protocol", "REUSDT", 1, "1", "Ethereum", "0x2222222222222222222222222222222222222222", false,
+            0.21, 0.21, 0.21, 0.0, 9.5, 30_000_000, 1_500_000, 80_000_000, 4.2,
+            -0.12, 4, 20_000_000, 12.0, 30.0, 80.0, 66.0, 13.0, 1.5, 0.6, null,
+            "价涨增仓", "中", "SWEET", 82, List.of(), true
+        );
+        long t0 = 1_700_000_000_000L;
+        MobilePushNotifier.AlertDecision d1 = engine.evaluateFuturesRow(sweet82, defRules, t0);
+        check(d1.shouldAlert() && d1.triggerReason().contains("82分"), "Expected first sweet82 alert, got: " + d1);
+
+        // Immediate repeat at same score must be suppressed by cooldown
+        MobilePushNotifier.AlertDecision d2 = engine.evaluateFuturesRow(sweet82, defRules, t0 + 60_000L);
+        check(!d2.shouldAlert(), "Expected cooldown suppression on unchanged score");
+
+        // Score jump >= +6 (82 -> 89) must break through cooldown
+        AlphaFuturesMonitor.FuturesRow sweet89 = new AlphaFuturesMonitor.FuturesRow(
+            "RE", "Re Protocol", "REUSDT", 1, "1", "Ethereum", "0x2222222222222222222222222222222222222222", false,
+            0.22, 0.22, 0.22, 0.0, 12.0, 30_000_000, 1_500_000, 95_000_000, 6.0,
+            -0.28, 4, 24_000_000, 20.0, 40.0, 95.0, 80.0, 16.0, 1.7, 0.5, null,
+            "价涨增仓", "中", "SWEET", 89, List.of(), true
+        );
+        MobilePushNotifier.AlertDecision d3 = engine.evaluateFuturesRow(sweet89, defRules, t0 + 120_000L);
+        check(d3.shouldAlert() && d3.triggerReason().contains("二次加速"), "Expected +6 score jump override, got: " + d3);
+
+        // Overheated >30% 24h gain should be blocked by maxChange24hPct=30.0
+        AlphaFuturesMonitor.FuturesRow chased = new AlphaFuturesMonitor.FuturesRow(
+            "HOT", "Hot Token", "HOTUSDT", 1, "56", "BSC", "0x3333333333333333333333333333333333333333", false,
+            1.0, 1.0, 1.0, 0.0, 45.0, 20_000_000, 1_000_000, 90_000_000, 5.0,
+            -0.35, 4, 15_000_000, 10.0, 20.0, 60.0, 75.0, 15.0, 1.4, 0.7, null,
+            "价涨增仓", "高", "SWEET", 85, List.of(), true
+        );
+        check(!engine.evaluateFuturesRow(chased, defRules, t0).shouldAlert(), "Expected maxChange24hPct ceiling to block +45% coin");
+
+        // Extreme negative funding (<= -0.25%) in WATCH stage triggers via OR mode
+        AlphaFuturesMonitor.FuturesRow squeezeWatch = new AlphaFuturesMonitor.FuturesRow(
+            "SQZ", "Squeeze Token", "SQZUSDT", 1, "501", "Solana", "So111111111111111111111111111111111", false,
+            0.5, 0.5, 0.5, 0.0, 4.0, 18_000_000, 900_000, 35_000_000, 1.8,
+            -0.42, 4, 9_000_000, 3.0, 8.0, 15.0, 50.0, 10.0, 1.1, 0.9, null,
+            "盘整蓄势", "中", "WATCH", 68, List.of(), true
+        );
+        MobilePushNotifier.AlertDecision dSqz = engine.evaluateFuturesRow(squeezeWatch, defRules, t0);
+        check(dSqz.shouldAlert() && dSqz.triggerReason().contains("极负费率"), "Expected extreme negative funding OR trigger, got: " + dSqz);
+        check("https://bigbabyfxx-a11y.github.io/AlphaDesk/?sym=SQZUSDT".equals(engine.targetJumpUrl("SQZUSDT", defRules)),
+            "Unexpected mobile board jump URL");
+    }
+
     public static void main(String[] args) throws Exception {
         AlphaDeskTest suite = new AlphaDeskTest();
         suite.testEntityLabelsAndAddressTracker();
@@ -264,7 +338,8 @@ public class AlphaDeskTest {
         suite.testAllChainFuturesMatchingAndScoring();
         suite.testPortableVaultAesRoundTrip();
         suite.testHourlyTweetComposerAndOAuth();
-        System.out.println("ALL AlphaDesk v5.2.0 TESTS PASSED!");
+        suite.testCustomAlertRulesAndBarkPush();
+        System.out.println("ALL AlphaDesk v5.4.0 TESTS PASSED!");
     }
 
     private static void deleteRecursively(Path root) {

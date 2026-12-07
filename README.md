@@ -2,8 +2,8 @@
 
 **全链币安 Alpha 永续合约异动排行 × BSC 站内筹码流向穿透终端（Windows · macOS · iOS）**
 
-![Version](https://img.shields.io/badge/version-v5.3.0-108f6e)
-![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20iOS-blue)
+![Version](https://img.shields.io/badge/version-v5.4.0-108f6e)
+![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20iOS%20PWA%20%26%20Bark-blue)
 ![Java](https://img.shields.io/badge/Java-21%20Bundled-orange)
 ![License](https://img.shields.io/badge/license-MIT-lightgrey)
 
@@ -24,6 +24,10 @@
   - 自动绘制彩色胶囊标签（`放量 X.Xx`、`OI飙升 +X%`、`极负费率轧空`、`大户多·散户空`、`4h高频结算`、`站内锁筹 X%`、`追高防画门`）及 `ADL` 自动减仓风险评级。
   - 对尚未过热（`-6% ~ +22%`）但量比/OI/负费率共振的标的置顶标记为 **起爆甜区**；对高位过热或 `1h OI` 掉头减仓的标的自动降权预警 **追高防画门**。
 - **合约 × 链上全景作战卡**：双击任意合约行即可查看期现三价基差、价格×OI 四象限判定、链上联动指标，并一键跳转币安合约页、DEX Screener 或 BSC 筹码详情页。
+- **自定义高分提醒参数 + Apple iOS `Bark` 锁屏推送 + 免签全屏手机看板（`v5.4.0` 全新）**：
+  - 点击 **`🔔 自定义提醒 / 手机Bark推送`** 可自由配置：**最低潜力分**（如 `≥80` 分）、**阶段限制**（仅起爆甜区防画门）、**最低 7日量比 / 1h OI 增幅 / 最大 24h 防追高涨幅上限**、**极负费率轧空阈值**（如 `≤-0.25%`）以及**同币防刷屏冷却时间**（分数二次跳涨 `+6` 分自动突破冷却）。
+  - 支持接入免费开源的 **Apple iOS `Bark` 原生推送**（支持 Time-Sensitive 专注模式穿透或 Critical 静音强制响铃），同时可将 BSC `0x73d8` 站内抢筹与大户异动同步推送到手机锁屏。
+  - **免签名、永不过期的 iPhone 全屏手机看板（PWA）**：手机 Safari 打开 **[https://bigbabyfxx-a11y.github.io/AlphaDesk/](https://bigbabyfxx-a11y.github.io/AlphaDesk/)** ->「分享 -> 添加到主屏幕」，无需 Sideloadly 或开发者证书即可全屏看盘；**点击手机 Bark 锁屏通知横幅还会直接拉起看板并自动弹出该币的全景作战卡！**
 
 ### 2. 过去 1 小时智能总结 · X (Twitter) 自动发推（`1h总结 · 发推`）
 - **智能整点筛选与防刷屏冷却**：每 1 小时（支持整点对齐触发）汇总全链 Alpha 永续合约起爆甜区（如潜力分 `≥75`、极负费率轧空、`1h OI` 激增）及过去 1h BSC 站内 `0x73d8` 抢筹/聪明钱共振；若行情平淡或 4 小时内同币未进一步加速则自动跳过，绝不刷垃圾推文。
@@ -52,10 +56,11 @@
 
 | 操作系统 | 推荐下载文件 | 说明 |
 | --- | --- | --- |
-| **Windows 10 / 11 (64位)** | `AlphaDesk-v5.3.0-Windows-x64-Setup.exe` | 标准安装包（自动创建桌面快捷方式与开始菜单项） |
-| **Windows 免安装绿色版** | `AlphaDesk-v5.3.0-Windows-x64-Portable.zip` | 解压后直接双击 `AlphaDesk\AlphaDesk.exe` 即可运行 |
-| **macOS (Apple Silicon M1~M4)** | `AlphaDesk-v5.3.0-macOS-arm64.dmg` | 打开后将 `AlphaDesk` 拖入 `Applications` 即可 |
-| **iOS 原生手机版 (iPhone/iPad)** | `AlphaDesk-iOS-Sideload.ipa` | 支持免费 Apple ID 通过 Sideloadly/AltStore 或 Xcode 自签安装（见 [iOS安装教程](ios/README-iOS安装教程.md)） |
+| **Windows 10 / 11 (64位)** | `AlphaDesk-v5.4.0-Windows-x64-Setup.exe` | 标准安装包（自动创建桌面快捷方式与开始菜单项） |
+| **Windows 免安装绿色版** | `AlphaDesk-v5.4.0-Windows-x64-Portable.zip` | 解压后直接双击 `AlphaDesk\AlphaDesk.exe` 即可运行 |
+| **macOS (Apple Silicon M1~M4)** | `AlphaDesk-v5.4.0-macOS-arm64.dmg` | 打开后将 `AlphaDesk` 拖入 `Applications` 即可 |
+| **iPhone 免签永不过期全屏手机端 (推荐)** | **[https://bigbabyfxx-a11y.github.io/AlphaDesk/](https://bigbabyfxx-a11y.github.io/AlphaDesk/)** | iPhone Safari 打开 ->「分享 -> 添加到主屏幕」，配合 Bark 锁屏推送一触直达作战卡 |
+| **iOS 原生自签包 (.ipa 备选)** | `AlphaDesk-iOS-Sideload.ipa` | 适合有 Xcode 或付费开发者证书的用户自签安装（见 [iOS安装教程](ios/README-iOS安装教程.md)） |
 
 > **首次打开系统安全提示说明（开源未商业公证软件通用）**：
 > - **macOS**：首次打开若提示“无法验证开发者”，请在访达（Finder）中**按住 Control 键点击应用 -> 选择「打开」**；或在终端执行一次：
